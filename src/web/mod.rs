@@ -1,4 +1,3 @@
-mod enroll;
 mod login;
 mod verify;
 
@@ -12,7 +11,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use sqlx::SqlitePool;
 use tower_http::set_header::SetResponseHeaderLayer;
-use webauthn_rs::prelude::{PasskeyAuthentication, Url, Uuid, Webauthn};
+use webauthn_rs::prelude::{PasskeyAuthentication, Url, Webauthn};
 
 use crate::config::Config;
 use crate::db;
@@ -20,21 +19,18 @@ use crate::error::AppError;
 use crate::pending::Pending;
 use crate::session;
 
-/// tessera has exactly one user, so every passkey belongs to this fixed WebAuthn user id.
-pub const USER_ID: Uuid = Uuid::from_u128(0x7e55_e2a0_51ec_4f00_9a00_0000_0000_0001);
-
 pub struct AppState {
     pub cfg: Config,
     pub db: SqlitePool,
     pub webauthn: Webauthn,
     pub logins: Pending<PasskeyAuthentication>,
-    pub enrollments: Pending<enroll::Enrolling>,
+    pub enrollments: Pending<crate::admin::Enrolling>,
 }
 
 pub type SharedState = Arc<AppState>;
 
 pub fn router(state: SharedState) -> Router {
-    let mut app = Router::new()
+    let app = Router::new()
         .route("/", get(index))
         .route("/login", get(login::page))
         .route("/login/start", post(login::start))
@@ -44,13 +40,6 @@ pub fn router(state: SharedState) -> Router {
         .route("/verify", get(verify::verify))
         .route("/healthz", get(|| async { "ok" }))
         .merge(static_routes());
-
-    if state.cfg.enroll_enabled() {
-        app = app
-            .route("/enroll", get(enroll::page))
-            .route("/enroll/start", post(enroll::start))
-            .route("/enroll/finish", post(enroll::finish));
-    }
 
     harden(app.with_state(state))
 }

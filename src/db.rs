@@ -89,39 +89,6 @@ pub async fn record_passkey_use(
     Ok(())
 }
 
-pub async fn insert_enroll_code(
-    db: &SqlitePool,
-    code_hash: &str,
-    expires_at: i64,
-) -> anyhow::Result<()> {
-    sqlx::query("INSERT INTO enroll_code (code_hash, expires_at) VALUES (?, ?)")
-        .bind(code_hash)
-        .bind(expires_at)
-        .execute(db)
-        .await?;
-    Ok(())
-}
-
-pub async fn enroll_code_valid(db: &SqlitePool, code_hash: &str) -> Result<bool, AppError> {
-    let row: Option<(i64,)> =
-        sqlx::query_as("SELECT 1 FROM enroll_code WHERE code_hash = ? AND expires_at > ?")
-            .bind(code_hash)
-            .bind(now())
-            .fetch_optional(db)
-            .await?;
-    Ok(row.is_some())
-}
-
-/// Use up an enroll code. Returns false if it was already used or has expired.
-pub async fn consume_enroll_code(db: &SqlitePool, code_hash: &str) -> Result<bool, AppError> {
-    let done = sqlx::query("DELETE FROM enroll_code WHERE code_hash = ? AND expires_at > ?")
-        .bind(code_hash)
-        .bind(now())
-        .execute(db)
-        .await?;
-    Ok(done.rows_affected() == 1)
-}
-
 /// Best effort: an audit write failing must not break a login.
 pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Option<&str>) {
     let res = sqlx::query("INSERT INTO audit (at, event, detail, ip) VALUES (?, ?, ?, ?)")

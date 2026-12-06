@@ -72,25 +72,6 @@ async function login() {
   location.assign(redirect);
 }
 
-async function enroll() {
-  const code = location.hash.slice(1);
-  if (!code) throw new Error("This link has no code. Run `tessera enroll` again.");
-  const name = document.getElementById("name").value;
-  setStatus("Waiting for your device…");
-  const { id, options } = await postJSON("/enroll/start", { code, name });
-  const pk = options.publicKey;
-  pk.challenge = b64url.decode(pk.challenge);
-  pk.user.id = b64url.decode(pk.user.id);
-  decodeCredentialList(pk.excludeCredentials);
-  const cred = await navigator.credentials.create({ publicKey: pk });
-  setStatus("Saving…");
-  await postJSON("/enroll/finish", { id, credential: credentialToJSON(cred) });
-  history.replaceState(null, "", "/enroll"); // drop the used code from the address bar
-  document.getElementById("enroll-form").hidden = true;
-  document.getElementById("done").hidden = false;
-  setStatus("");
-}
-
 function wire(buttonId, action) {
   const button = document.getElementById(buttonId);
   if (!button) return;
@@ -112,4 +93,3 @@ function wire(buttonId, action) {
 }
 
 wire("login", login);
-wire("enroll", enroll);

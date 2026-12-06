@@ -19,17 +19,24 @@
     <section>
       <h2>Passkeys</h2>
       <table>
-        <thead><tr><th>Name</th><th>Added</th><th>Last used</th></tr></thead>
+        <thead><tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr></thead>
         <tbody id="passkeys"></tbody>
       </table>
+      <form class="inline">
+        <input id="name" maxlength="64" placeholder="Name, e.g. iPhone" aria-label="Passkey name" required>
+        <button id="add" type="submit">Add passkey</button>
+      </form>
     </section>
 
     <section>
       <h2>Signed-in browsers</h2>
       <table>
-        <thead><tr><th>Passkey</th><th>Since</th><th>Last seen</th><th>Browser</th></tr></thead>
+        <thead><tr><th>Passkey</th><th>Since</th><th>Last seen</th><th>Browser</th><th></th></tr></thead>
         <tbody id="sessions"></tbody>
       </table>
+      <form class="inline">
+        <button id="end-all" class="secondary" type="button">Sign out everywhere</button>
+      </form>
     </section>
 
     <section>

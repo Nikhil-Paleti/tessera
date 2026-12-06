@@ -5,11 +5,11 @@ Passkey-only login for my apps on `*.nikhilpaleti.com`. Rust, single binary, SQL
 ## Run locally
 
 ```
-cargo run -- serve              # http://localhost:7000
-cargo run -- enroll             # prints a one-time link to add a passkey (dev only)
+cargo run -- serve
 ```
 
-Open the enroll link in the browser, create a passkey, then sign in at http://localhost:7000/login.
+- Admin site: http://localhost:7002. Add a passkey there (in dev, this machine is trusted).
+- Login site: http://localhost:7000/login. Sign in with that passkey.
 
 ## Settings
 
@@ -20,9 +20,22 @@ Open the enroll link in the browser, create a passkey, then sign in at http://lo
 | `TESSERA_RP_ID` | `localhost` | `nikhilpaleti.com` |
 | `TESSERA_ORIGIN` | `http://localhost:7000` | `https://tessera.nikhilpaleti.com` |
 | `TESSERA_COOKIE_DOMAIN` | unset | `nikhilpaleti.com` |
+| `TESSERA_ADMIN_LISTEN` | `127.0.0.1:7002` | same |
+| `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.nikhilpaleti.com` |
+| `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
 | `TESSERA_USER_NAME` | `owner` | your name |
 
-`tessera enroll` and `/enroll` only exist when the RP ID is `localhost`.
+## Admin site
+
+Passkeys are only ever added on the admin site. Caddy serves it on the Tailscale IP only,
+and tessera checks with `tailscale whois` that the caller is `TESSERA_ADMIN_LOGIN`:
+
+```
+admin.nikhilpaleti.com {
+	bind <tailscale IP>
+	reverse_proxy 127.0.0.1:7002
+}
+```
 
 ## Put an app behind tessera (Caddy)
 

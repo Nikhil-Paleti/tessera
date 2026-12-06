@@ -17,8 +17,6 @@ pub struct Cli {
 pub enum Command {
     /// Run the HTTP server.
     Serve,
-    /// Local dev only: print a one-time link that adds a passkey.
-    Enroll,
 }
 
 #[derive(Args, Clone, Debug)]
@@ -96,11 +94,6 @@ impl Config {
     /// Local development: passkeys bound to `localhost`.
     pub fn is_dev(&self) -> bool {
         self.rp_id == "localhost"
-    }
-
-    /// The dev-only enroll page is served only in dev and only on a loopback address.
-    pub fn enroll_enabled(&self) -> bool {
-        self.is_dev() && self.listen.ip().is_loopback()
     }
 
     pub fn secure_cookies(&self) -> bool {

@@ -4,27 +4,36 @@
 //! come from the admin page itself (`Origin` check).
 
 mod identity;
+mod passkeys;
+
+pub use passkeys::Enrolling;
 
 use std::net::SocketAddr;
 
-use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{HeaderMap, Method, header};
+use axum::extract::{ConnectInfo, Path, Request, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
 use serde::Serialize;
 use webauthn_rs::prelude::Url;
 
 use crate::crypto::now;
+use crate::db;
 use crate::error::AppError;
-use crate::web::{self, SharedState};
+use crate::web::{self, SharedState, client_ip};
 use identity::Admin;
 
 pub fn router(state: SharedState) -> Router {
     let app = Router::new()
         .route("/", get(page))
         .route("/api/overview", get(overview))
+        .route("/api/passkeys/start", post(passkeys::start))
+        .route("/api/passkeys/finish", post(passkeys::finish))
+        .route("/api/passkeys/{id}", delete(passkeys::remove))
+        .route("/api/sessions", delete(end_all_sessions))
+        .route("/api/sessions/{id}", delete(end_session))
         .merge(web::static_routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_admin));
     web::harden(app.with_state(state))
@@ -130,6 +139,46 @@ async fn overview(
         sessions,
         audit,
     }))
+}
+
+async fn end_session(
+    State(st): State<SharedState>,
+    Extension(Admin(by)): Extension<Admin>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    sqlx::query("DELETE FROM session WHERE id_hash = ?")
+        .bind(id)
+        .execute(&st.db)
+        .await?;
+    let detail = format!("one browser (by {by})");
+    db::audit(
+        &st.db,
+        "signed_out",
+        Some(&detail),
+        Some(&client_ip(&headers, peer)),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn end_all_sessions(
+    State(st): State<SharedState>,
+    Extension(Admin(by)): Extension<Admin>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<StatusCode, AppError> {
+    sqlx::query("DELETE FROM session").execute(&st.db).await?;
+    let detail = format!("everywhere (by {by})");
+    db::audit(
+        &st.db,
+        "signed_out",
+        Some(&detail),
+        Some(&client_ip(&headers, peer)),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

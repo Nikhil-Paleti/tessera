@@ -10,16 +10,13 @@ mod web;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use clap::Parser;
 use sqlx::SqlitePool;
 use tracing_subscriber::EnvFilter;
 use webauthn_rs::prelude::{Url, WebauthnBuilder};
 
 use config::{Cli, Command, Config};
-
-/// How long a `tessera enroll` link works.
-const ENROLL_CODE_SECS: i64 = 10 * 60;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -36,7 +33,6 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::Serve => serve(cli.config, db).await,
-        Command::Enroll => enroll(&cli.config, &db).await,
     }
 }
 
@@ -46,12 +42,6 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         .rp_name("tessera")
         .append_allowed_origin(&cfg.admin_origin)
         .build()?;
-
-    if cfg.enroll_enabled() {
-        tracing::warn!("dev mode: /enroll is on; run `tessera enroll` to get a link");
-    } else if cfg.is_dev() {
-        tracing::warn!("dev RP ID but not listening on loopback: /enroll is off");
-    }
 
     let state = Arc::new(web::AppState {
         cfg: cfg.clone(),
@@ -89,27 +79,5 @@ async fn run(name: &str, addr: SocketAddr, origin: &Url, app: axum::Router) -> a
         let _ = tokio::signal::ctrl_c().await;
     })
     .await?;
-    Ok(())
-}
-
-/// Local dev bootstrap: a one-time link that adds a passkey.
-async fn enroll(cfg: &Config, db: &SqlitePool) -> anyhow::Result<()> {
-    if !cfg.is_dev() {
-        bail!(
-            "`tessera enroll` is for local dev only (TESSERA_RP_ID must be localhost). \
-             In production, add passkeys from the admin page."
-        );
-    }
-    let code = crypto::random_token();
-    db::insert_enroll_code(
-        db,
-        &crypto::hash_token(&code),
-        crypto::now() + ENROLL_CODE_SECS,
-    )
-    .await?;
-
-    let mut link = cfg.origin.join("enroll")?;
-    link.set_fragment(Some(&code));
-    println!("Open this link within 10 minutes to add a passkey (works once):\n\n  {link}\n");
     Ok(())
 }
