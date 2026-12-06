@@ -16,7 +16,7 @@ use tokio::sync::{OnceCell, Semaphore};
 use crate::config::Config;
 use crate::web::client_ip;
 
-pub const PROXY_KEY_HEADER: &str = "x-tessera-admin-key";
+const PROXY_KEY_HEADER: &str = "x-tessera-admin-key";
 
 /// The admin making this request, for the audit log.
 #[derive(Clone)]

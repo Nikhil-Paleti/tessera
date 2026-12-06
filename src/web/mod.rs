@@ -39,7 +39,6 @@ pub fn router(state: SharedState) -> Router {
         .route("/login/start", post(login::start))
         .route("/login/finish", post(login::finish))
         .route("/logout", post(logout))
-        .route("/whoami", get(whoami))
         .route("/verify", get(verify::verify))
         .route("/verify/mcp", get(verify::verify_mcp))
         .route("/healthz", get(|| async { "ok" }))
@@ -112,18 +111,6 @@ async fn index(State(st): State<SharedState>, headers: HeaderMap) -> Result<Resp
             .replace("{{passkey}}", &escape_html(&s.passkey_name)),
     )
     .into_response())
-}
-
-async fn whoami(State(st): State<SharedState>, headers: HeaderMap) -> Result<Response, AppError> {
-    match session::current(&st.db, &headers).await? {
-        Some(s) => Ok(axum::Json(serde_json::json!({
-            "signed_in": true,
-            "passkey": s.passkey_name,
-            "expires_at": s.expires_at,
-        }))
-        .into_response()),
-        None => Err(AppError::Unauthorized("not signed in")),
-    }
 }
 
 async fn logout(

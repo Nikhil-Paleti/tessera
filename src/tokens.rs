@@ -19,7 +19,7 @@ pub fn new_secret() -> (String, String) {
 }
 
 /// `read` tokens may only look; `read-write` tokens may do anything.
-pub fn scope_allows(scope: &str, method: &Method) -> bool {
+fn scope_allows(scope: &str, method: &Method) -> bool {
     match scope {
         "read-write" => true,
         "read" => matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS),

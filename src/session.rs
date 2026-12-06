@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::crypto::{hash_token, now, random_token};
 use crate::error::AppError;
 
-pub const COOKIE_NAME: &str = "tessera_session";
+const COOKIE_NAME: &str = "tessera_session";
 const IDLE_SECS: i64 = 30 * 24 * 3600;
 const MAX_SECS: i64 = 90 * 24 * 3600;
 /// Don't write to the DB on every request; slide the expiry at most hourly.
@@ -18,7 +18,6 @@ const TOUCH_EVERY_SECS: i64 = 3600;
 pub struct Session {
     pub id_hash: String,
     pub passkey_name: String,
-    pub expires_at: i64,
 }
 
 /// Create a session and return the raw cookie value (never stored).
@@ -67,7 +66,7 @@ async fn lookup(db: &SqlitePool, token: &str) -> Result<Option<Session>, AppErro
     .bind(&id_hash)
     .fetch_optional(db)
     .await?;
-    let Some((created_at, last_seen_at, mut expires_at, passkey_name)) = row else {
+    let Some((created_at, last_seen_at, expires_at, passkey_name)) = row else {
         return Ok(None);
     };
 
@@ -77,10 +76,9 @@ async fn lookup(db: &SqlitePool, token: &str) -> Result<Option<Session>, AppErro
         return Ok(None);
     }
     if t - last_seen_at >= TOUCH_EVERY_SECS {
-        expires_at = (t + IDLE_SECS).min(created_at + MAX_SECS);
         sqlx::query("UPDATE session SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?")
             .bind(t)
-            .bind(expires_at)
+            .bind((t + IDLE_SECS).min(created_at + MAX_SECS))
             .bind(&id_hash)
             .execute(db)
             .await?;
@@ -88,7 +86,6 @@ async fn lookup(db: &SqlitePool, token: &str) -> Result<Option<Session>, AppErro
     Ok(Some(Session {
         id_hash,
         passkey_name,
-        expires_at,
     }))
 }
 

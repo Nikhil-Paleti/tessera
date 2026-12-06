@@ -24,7 +24,7 @@ const ACCESS_SECS: i64 = 3600;
 const IDLE_SECS: i64 = 90 * 24 * 3600;
 /// Two refreshes racing with the same token aren't theft: no revoking this soon after.
 const RACE_SECS: i64 = 30;
-pub const ACCESS_PREFIX: &str = "tsa_";
+const ACCESS_PREFIX: &str = "tsa_";
 const REFRESH_PREFIX: &str = "tso_";
 
 #[derive(Deserialize)]
