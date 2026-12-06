@@ -44,7 +44,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/verify", get(verify::verify))
         .route("/healthz", get(|| async { "ok" }))
         .route("/static/tessera.js", get(js))
-        .route("/static/tessera.css", get(css));
+        .route("/static/tessera.css", get(css))
+        .route("/static/logo.svg", get(logo));
 
     if state.cfg.enroll_enabled() {
         app = app
@@ -117,6 +118,13 @@ async fn js() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
         include_str!("../../static/tessera.js"),
+    )
+}
+
+async fn logo() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "image/svg+xml")],
+        include_str!("../../static/logo.svg"),
     )
 }
 
