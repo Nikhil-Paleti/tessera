@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use webauthn_rs::prelude::{PasskeyRegistration, RegisterPublicKeyCredential, Uuid};
 
+use super::confirm;
 use super::identity::Admin;
 use crate::db;
 use crate::error::AppError;
@@ -29,8 +30,10 @@ pub struct StartRequest {
 
 pub async fn start(
     State(st): State<SharedState>,
+    headers: HeaderMap,
     Json(req): Json<StartRequest>,
 ) -> Result<Json<Value>, AppError> {
+    confirm::require(&st, &headers).await?;
     let name = req.name.trim();
     if name.is_empty() || name.chars().count() > 64 {
         return Err(AppError::BadRequest("name must be 1 to 64 characters"));
@@ -100,6 +103,7 @@ pub async fn remove(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
+    confirm::require(&st, &headers).await?;
     let name: Option<String> =
         sqlx::query_scalar("DELETE FROM passkey WHERE id = ? RETURNING name")
             .bind(id)

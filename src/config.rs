@@ -17,6 +17,20 @@ pub struct Cli {
 pub enum Command {
     /// Run the HTTP server.
     Serve,
+    /// List or remove passkeys from the server's shell, e.g. after losing every
+    /// device. With none left, the admin site lets you add one without a passkey.
+    Passkeys {
+        #[command(subcommand)]
+        action: PasskeyAction,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum PasskeyAction {
+    /// Show each passkey's id and name.
+    List,
+    /// Remove the passkey with this id.
+    Remove { id: i64 },
 }
 
 #[derive(Args, Clone, Debug)]

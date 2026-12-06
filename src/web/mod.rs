@@ -26,6 +26,8 @@ pub struct AppState {
     pub webauthn: Webauthn,
     pub logins: Pending<PasskeyAuthentication>,
     pub enrollments: Pending<crate::admin::Enrolling>,
+    pub admin_checks: Pending<PasskeyAuthentication>,
+    pub confirmations: crate::admin::Confirmations,
 }
 
 pub type SharedState = Arc<AppState>;

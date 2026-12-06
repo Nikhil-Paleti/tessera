@@ -18,7 +18,7 @@ use sqlx::SqlitePool;
 use tracing_subscriber::EnvFilter;
 use webauthn_rs::prelude::{Url, WebauthnBuilder};
 
-use config::{Cli, Command, Config};
+use config::{Cli, Command, Config, PasskeyAction};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -35,7 +35,34 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::Serve => serve(cli.config, db).await,
+        Command::Passkeys { action } => passkeys(&db, action).await,
     }
+}
+
+async fn passkeys(db: &SqlitePool, action: PasskeyAction) -> anyhow::Result<()> {
+    match action {
+        PasskeyAction::List => {
+            let rows: Vec<(i64, String)> =
+                sqlx::query_as("SELECT id, name FROM passkey ORDER BY id")
+                    .fetch_all(db)
+                    .await?;
+            for (id, name) in rows {
+                println!("{id}\t{name}");
+            }
+        }
+        PasskeyAction::Remove { id } => {
+            let name: Option<String> =
+                sqlx::query_scalar("DELETE FROM passkey WHERE id = ? RETURNING name")
+                    .bind(id)
+                    .fetch_optional(db)
+                    .await?;
+            let name = name.with_context(|| format!("no passkey {id}"))?;
+            let detail = format!("{name} (from the server shell)");
+            db::audit(db, "passkey_removed", Some(&detail), None).await;
+            println!("removed {name}");
+        }
+    }
+    Ok(())
 }
 
 async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
@@ -52,6 +79,8 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         webauthn,
         logins: pending::Pending::new(),
         enrollments: pending::Pending::new(),
+        admin_checks: pending::Pending::new(),
+        confirmations: admin::Confirmations::new(),
     });
     if cfg.is_dev() {
         tracing::warn!("dev mode: anything on this machine can use the admin site");

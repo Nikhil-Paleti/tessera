@@ -41,6 +41,8 @@ const EVENTS = {
   token_revoked: "Token revoked",
   connection_allowed: "App connected",
   connection_revoked: "App disconnected",
+  admin_confirmed: "Confirmed with passkey",
+  confirm_failed: "Passkey confirmation failed",
 };
 
 function el(tag, className, text) {
@@ -98,7 +100,7 @@ async function refresh() {
     row(
       p.name,
       `Added ${date(p.created_at)} · ${p.last_used_at ? `used ${ago(p.last_used_at)}` : "never used"}`,
-      quiet("Remove", `Remove "${p.name}"? Browsers signed in with it are signed out.`, () => send("DELETE", `/api/passkeys/${p.id}`)),
+      quiet("Remove", `Remove "${p.name}"? Browsers signed in with it are signed out.`, () => confirmed(() => send("DELETE", `/api/passkeys/${p.id}`))),
     )));
 
   fill("sessions", data.sessions.map((s) =>
@@ -134,6 +136,30 @@ async function refresh() {
   }), "Nothing yet.");
 }
 
+// Changes to who can get in need a passkey used in the last five minutes.
+async function confirmWithPasskey() {
+  requirePasskeys();
+  setStatus("Confirm it's you with a passkey…");
+  const { id, options } = await postJSON("/api/confirm/start", {});
+  const pk = options.publicKey;
+  pk.challenge = b64url.decode(pk.challenge);
+  decodeCredentialList(pk.allowCredentials);
+  const cred = await navigator.credentials.get({ publicKey: pk });
+  await postJSON("/api/confirm/finish", { id, credential: credentialToJSON(cred) });
+  setStatus("");
+}
+
+// Run `action`; if the server wants a passkey first, ask for one and try again.
+async function confirmed(action) {
+  try {
+    return await action();
+  } catch (err) {
+    if (err.message !== "confirm_required") throw err;
+    await confirmWithPasskey();
+    return action();
+  }
+}
+
 // Show `form` in place of `prompt`, or put the prompt back.
 function toggle(prompt, form, open) {
   $(prompt).hidden = open;
@@ -157,7 +183,7 @@ const tokenExpiry = segmented("token-expiry");
 async function addPasskey() {
   requirePasskeys();
   setStatus("Waiting for your device…");
-  const { id, options } = await postJSON("/api/passkeys/start", { name: $("name").value });
+  const { id, options } = await confirmed(() => postJSON("/api/passkeys/start", { name: $("name").value }));
   const pk = options.publicKey;
   pk.challenge = b64url.decode(pk.challenge);
   pk.user.id = b64url.decode(pk.user.id);
@@ -173,12 +199,12 @@ async function addPasskey() {
 
 async function createToken() {
   const days = tokenExpiry();
-  const { token } = await postJSON("/api/tokens", {
+  const { token } = await confirmed(() => postJSON("/api/tokens", {
     name: $("token-name").value,
     app: $("token-app").value,
     scope: tokenScope(),
     expires_in_days: days ? Number(days) : null,
-  });
+  }));
   $("token-form").reset();
   toggle("token-prompt", "token-form", false);
   $("new-token-value").textContent = token;

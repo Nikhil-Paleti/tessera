@@ -3,10 +3,12 @@
 //! from this machine), use the admin host name, and, if it changes anything,
 //! come from the admin page itself (`Origin` check).
 
+mod confirm;
 mod identity;
 mod passkeys;
 mod tokens;
 
+pub use confirm::Confirmations;
 pub use passkeys::Enrolling;
 
 use std::net::SocketAddr;
@@ -30,6 +32,8 @@ pub fn router(state: SharedState) -> Router {
     let app = Router::new()
         .route("/", get(page))
         .route("/api/overview", get(overview))
+        .route("/api/confirm/start", post(confirm::start))
+        .route("/api/confirm/finish", post(confirm::finish))
         .route("/api/passkeys/start", post(passkeys::start))
         .route("/api/passkeys/finish", post(passkeys::finish))
         .route("/api/passkeys/{id}", delete(passkeys::remove))

@@ -61,6 +61,11 @@ Passkeys are only ever added on the admin site. Caddy serves it on the Tailscale
 and tessera checks with `tailscale whois` that the caller is `TESSERA_ADMIN_LOGIN`.
 It refuses the server's own node and tagged devices.
 
+Adding or removing a passkey and making a token also need a passkey, used within the
+last five minutes, so a device that is merely on your tailnet can't grant access. If you
+lose every device, remove the passkeys from the server's shell (`tessera passkeys list`,
+`tessera passkeys remove <id>`); with none left, the admin site lets you add a new one.
+
 Caddy proves a request came through it with a shared key; without it, any process on the
 server could claim any client IP. Keep the key in root-only files (`chmod 600`) for both
 Caddy and tessera:
