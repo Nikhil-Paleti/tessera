@@ -6,7 +6,10 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 axum = "0.8"
+base64 = "0.23"
 clap = { version = "4.6", features = ["derive", "env"] }
+getrandom = "0.4"
+sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tracing = "0.1"

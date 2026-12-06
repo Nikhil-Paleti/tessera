@@ -1,4 +1,9 @@
+// Not used by the server until piece 4 (dev enroll); tested on their own for now.
+#[allow(dead_code)]
+mod crypto;
 mod db;
+#[allow(dead_code)]
+mod pending;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
