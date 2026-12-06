@@ -27,7 +27,12 @@ cargo run -- --dev serve
 | `TESSERA_MCP_RESOURCES` | unset | `https://mcp.nikhilpaleti.com` (comma-separated) |
 | `TESSERA_OAUTH_REDIRECTS` | Claude's callbacks | same |
 | `TESSERA_DEV` | unset | unset (`--dev` for local development only) |
-| `TESSERA_USER_NAME` | `owner` | your name |
+| `TESSERA_USER_NAME` | `owner` | your name (plain ASCII) |
+| `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | `command -v tailscale` |
+
+In production tessera refuses to start unless both listen addresses are loopback, the
+cookie domain covers the login site, MCP resources and OAuth redirects are https, and
+the admin key is set. The error names the setting.
 
 ## MCP servers (Claude connectors)
 
@@ -41,11 +46,19 @@ mcp.nikhilpaleti.com {
 		reverse_proxy 127.0.0.1:7000
 	}
 	handle {
-		forward_auth 127.0.0.1:7000 {
-			uri /verify/mcp
-			copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
+		route {
+			# Drop any identity headers the client sent, then ask tessera.
+			request_header -X-Tessera-*
+			request_header -X_Tessera_*
+			forward_auth 127.0.0.1:7000 {
+				uri /verify/mcp
+				copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
+			}
 		}
-		reverse_proxy 127.0.0.1:8100
+		reverse_proxy 127.0.0.1:8100 {
+			# The MCP server never needs the OAuth token itself.
+			header_up -Authorization
+		}
 	}
 }
 ```
@@ -54,6 +67,10 @@ List every MCP host in `TESSERA_MCP_RESOURCES`; OAuth tokens work on those hosts
 Add `https://mcp.nikhilpaleti.com/mcp` as a connector in Claude; it will send you to
 tessera to sign in with your passkey and allow it. Approved apps are listed, and can be
 disconnected, on the admin site.
+
+Only click Allow on tessera's consent page right after you clicked Connect in Claude
+yourself. A link someone sends you leads to the same real page, and allowing it would
+connect *their* Claude account to your server.
 
 ## Admin site
 
@@ -106,9 +123,14 @@ whois` of the server itself answers `tagged-devices`.
 
 ```
 (tessera) {
-	forward_auth 127.0.0.1:7000 {
-		uri /verify
-		copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
+	# `route` keeps this order: drop the client's own identity headers, then ask tessera.
+	route {
+		request_header -X-Tessera-*
+		request_header -X_Tessera_*
+		forward_auth 127.0.0.1:7000 {
+			uri /verify
+			copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
+		}
 	}
 }
 
@@ -121,9 +143,12 @@ slate.nikhilpaleti.com {
 }
 ```
 
-- Apps trust only the exact `X-Tessera-User` and `X-Tessera-Via` headers. tessera always
-  sets all four `X-Tessera-*` headers, so a client can't supply its own. Frameworks that
-  treat `_` like `-` (CGI, PHP) could still read a client's `X_Tessera_User`.
+- Apps trust only the exact `X-Tessera-User` and `X-Tessera-Via` headers. Caddy drops
+  any the client sent (including `X_Tessera_*`, which CGI and PHP read the same way), and
+  tessera always sets all four, or refuses.
+- An app must listen on `127.0.0.1` only. The headers prove nothing to a request that
+  skips Caddy, so anything else on the server that can reach the app's port (another
+  container, a process tricked into fetching a URL) could claim to be you.
 - Keep `/verify` and `/verify/mcp` off the public tessera site:
 
 ```
@@ -145,6 +170,28 @@ Authorization: Bearer tsr_…
 
 A token works for one app only (its host name), is `read` (GET/HEAD/OPTIONS) or
 `read-write`, and stops working the moment it is revoked.
+
+## Server setup
+
+- **Caddy admin API off.** By default any local process can rewrite Caddy's config on
+  `localhost:2019`, and read the admin key from it. In the global options:
+
+  ```
+  {
+  	admin off
+  }
+  ```
+
+  (Reload then means restarting Caddy. Or use `admin unix//run/caddy/admin.sock|0600`.)
+- **Files.** tessera runs as its own user. `/var/lib/tessera` is owned by it, `chmod 700`;
+  the env file holding `TESSERA_ADMIN_PROXY_KEY` is `chmod 600`.
+- **Recovery commands** (`tessera passkeys …`) run as that user with the same
+  `TESSERA_DB` (`sudo -u tessera env TESSERA_DB=/var/lib/tessera/tessera.db tessera
+  passkeys list`). They never create a database, and print which file they opened.
+- **Passkey prompts.** Only approve one you just started. tessera asks for a passkey to
+  sign in, to add a passkey, and to confirm changes on the admin site, and nowhere else.
+- **First check after deploying:** sign in, add a second passkey on the admin site, make
+  a token, connect Claude. If a step fails, `journalctl -u tessera` says why.
 
 ## Tests
 
