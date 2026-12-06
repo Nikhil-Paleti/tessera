@@ -1,4 +1,7 @@
+mod db;
+
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use anyhow::Context;
 use axum::Router;
@@ -13,6 +16,10 @@ struct Cli {
     /// Address to listen on. Keep it on localhost; Caddy sits in front.
     #[arg(long, env = "TESSERA_LISTEN", default_value = "127.0.0.1:7000")]
     listen: SocketAddr,
+
+    /// SQLite database file. Created on first run.
+    #[arg(long, env = "TESSERA_DB", default_value = "tessera.db")]
+    db: PathBuf,
 }
 
 #[tokio::main]
@@ -21,6 +28,9 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "tessera=info".into()))
         .init();
     let cli = Cli::parse();
+    let _db = db::open(&cli.db)
+        .await
+        .with_context(|| format!("opening database {}", cli.db.display()))?;
 
     let app = Router::new().route("/healthz", get(|| async { "ok" }));
 
