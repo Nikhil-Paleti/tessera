@@ -79,6 +79,29 @@ admin.nikhilpaleti.com {
 }
 ```
 
+### Tailscale access rule
+
+By default every device on the tailnet can reach every port on the server. Tag the
+server (`tailscale up --advertise-tags=tag:server`) and limit it to your own devices, on
+HTTPS (the admin site) and SSH only. In the Tailscale admin console, under Access
+controls, merge this into the policy (keep any `ssh` section you already have, and add a
+`tag:server` rule to it if you use Tailscale SSH there):
+
+```
+"tagOwners": {
+	"tag:server": ["autogroup:admin"],
+},
+"acls": [
+	// Your devices can still reach each other.
+	{"action": "accept", "src": ["autogroup:member"], "dst": ["autogroup:self:*"]},
+	// Only you can reach the server, and only on HTTPS and SSH.
+	{"action": "accept", "src": ["autogroup:owner"], "dst": ["tag:server:443,22"]},
+],
+```
+
+Tagging also means the server no longer counts as one of your devices, so `tailscale
+whois` of the server itself answers `tagged-devices`.
+
 ## Put an app behind tessera (Caddy)
 
 ```
