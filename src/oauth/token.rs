@@ -72,13 +72,13 @@ pub async fn token(
         return Err(TokenError::Grant("invalid_request"));
     };
     match req.grant_type.as_str() {
-        "authorization_code" => from_code(&st, &req).await,
+        "authorization_code" => from_code(&st, &req, &client_ip(&headers, peer)).await,
         "refresh_token" => from_refresh(&st.db, &req, &client_ip(&headers, peer)).await,
         _ => Err(TokenError::Grant("unsupported_grant_type")),
     }
 }
 
-async fn from_code(st: &SharedState, req: &TokenRequest) -> Result<Response, TokenError> {
+async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Response, TokenError> {
     let (Some(code), Some(verifier)) = (&req.code, &req.code_verifier) else {
         return Err(TokenError::Grant("invalid_request"));
     };
@@ -91,6 +91,7 @@ async fn from_code(st: &SharedState, req: &TokenRequest) -> Result<Response, Tok
     .fetch_optional(&st.db)
     .await?;
     let Some((client_id, redirect_uri, challenge, resource, expires_at)) = row else {
+        revoke(&st.db, Reused::Code, &hash_token(code), ip).await?;
         return Err(TokenError::Grant("invalid_grant"));
     };
     let resource_ok = req
@@ -119,8 +120,8 @@ async fn from_code(st: &SharedState, req: &TokenRequest) -> Result<Response, Tok
     .await?;
     sqlx::query(
         "INSERT INTO oauth_grant
-         (client_id, resource, access_hash, access_expires_at, refresh_hash, created_at, last_used_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         (client_id, resource, access_hash, access_expires_at, refresh_hash, created_at, last_used_at, code_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&client_id)
     .bind(&resource)
@@ -129,6 +130,7 @@ async fn from_code(st: &SharedState, req: &TokenRequest) -> Result<Response, Tok
     .bind(hash_token(&refresh))
     .bind(t)
     .bind(t)
+    .bind(hash_token(code))
     .execute(&st.db)
     .await?;
     Ok(issued(&access, &refresh))
@@ -161,30 +163,46 @@ async fn from_refresh(
     .execute(db)
     .await?;
     if rotated.rows_affected() != 1 {
-        revoke_if_reused(db, &hash_token(old), t, ip).await?;
+        revoke(db, Reused::RefreshToken, &hash_token(old), ip).await?;
         return Err(TokenError::Grant("invalid_grant"));
     }
     Ok(issued(&access, &refresh))
 }
 
-/// An already-rotated refresh token was presented: someone else holds a copy.
-async fn revoke_if_reused(
-    db: &SqlitePool,
-    old_hash: &str,
-    t: i64,
-    ip: &str,
-) -> Result<(), TokenError> {
-    let revoked: Option<(String, String)> = sqlx::query_as(
-        "DELETE FROM oauth_grant WHERE prev_refresh_hash = ? AND last_used_at <= ?
-         RETURNING (SELECT name FROM oauth_client c WHERE c.client_id = oauth_grant.client_id),
-                   resource",
-    )
-    .bind(old_hash)
-    .bind(t - RACE_SECS)
-    .fetch_optional(db)
-    .await?;
+/// A secret meant for one use came back.
+#[derive(Clone, Copy)]
+enum Reused {
+    /// A refresh token that has already been rotated.
+    RefreshToken,
+    /// An authorization code that has already been exchanged.
+    Code,
+}
+
+/// Someone else holds a copy of a one-use secret, so the grant it led to is deleted
+/// and logged. Refresh reuse within [`RACE_SECS`] of the rotation is two racing
+/// refreshes, not theft, and is only refused.
+async fn revoke(db: &SqlitePool, reused: Reused, hash: &str, ip: &str) -> Result<(), TokenError> {
+    let (query, used_before, why) = match reused {
+        Reused::RefreshToken => (
+            "DELETE FROM oauth_grant WHERE prev_refresh_hash = ? AND last_used_at <= ?
+             RETURNING (SELECT name FROM oauth_client c WHERE c.client_id = oauth_grant.client_id), resource",
+            now() - RACE_SECS,
+            "an old refresh token was used again",
+        ),
+        Reused::Code => (
+            "DELETE FROM oauth_grant WHERE code_hash = ? AND last_used_at <= ?
+             RETURNING (SELECT name FROM oauth_client c WHERE c.client_id = oauth_grant.client_id), resource",
+            i64::MAX,
+            "a login code was used twice",
+        ),
+    };
+    let revoked: Option<(String, String)> = sqlx::query_as(query)
+        .bind(hash)
+        .bind(used_before)
+        .fetch_optional(db)
+        .await?;
     if let Some((client, resource)) = revoked {
-        let detail = format!("{client} for {resource}: an old refresh token was used again");
+        let detail = format!("{client} for {resource}: {why}");
         tracing::warn!("revoked connection: {detail}");
         db::audit(db, "connection_revoked", Some(&detail), Some(ip)).await;
     }
