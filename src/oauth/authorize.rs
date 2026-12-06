@@ -15,6 +15,7 @@ use webauthn_rs::prelude::Url;
 
 use super::register::valid_redirect;
 use super::{default_resource, issuer, resource_origin};
+use crate::config::Config;
 use crate::crypto::{hash_token, now, random_token};
 use crate::db;
 use crate::error::AppError;
@@ -121,6 +122,7 @@ pub async fn decide(
     };
     if form.decision != "allow" {
         return Ok(back_to_client(
+            &st.cfg,
             checked.redirect,
             &form.params,
             &[("error", "access_denied")],
@@ -153,11 +155,11 @@ pub async fn decide(
         Some(&client_ip(&headers, peer)),
     )
     .await;
-    let iss = issuer(&st.cfg);
     Ok(back_to_client(
+        &st.cfg,
         checked.redirect,
         &form.params,
-        &[("code", &code), ("iss", &iss)],
+        &[("code", &code)],
     ))
 }
 
@@ -188,6 +190,7 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>
     let pkce_ok = p.code_challenge_method == "S256" && p.code_challenge.len() == 43;
     if p.response_type != "code" || !pkce_ok {
         return Ok(Err(back_to_client(
+            &st.cfg,
             redirect,
             p,
             &[("error", "invalid_request")],
@@ -199,6 +202,7 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>
     };
     let Some(resource) = resource else {
         return Ok(Err(back_to_client(
+            &st.cfg,
             redirect,
             p,
             &[("error", "invalid_target")],
@@ -211,10 +215,13 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>
     }))
 }
 
-fn back_to_client(mut redirect: Url, p: &Params, pairs: &[(&str, &str)]) -> Response {
+/// Redirect to the client with `pairs`, its `state`, and `iss` (RFC 9207, on errors
+/// too, so a client talking to several servers knows which one answered).
+fn back_to_client(cfg: &Config, mut redirect: Url, p: &Params, pairs: &[(&str, &str)]) -> Response {
     {
         let mut query = redirect.query_pairs_mut();
         query.extend_pairs(pairs);
+        query.append_pair("iss", &issuer(cfg));
         if let Some(state) = &p.state {
             query.append_pair("state", state);
         }
