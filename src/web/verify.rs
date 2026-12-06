@@ -8,8 +8,10 @@
 //! Otherwise the session cookie decides. All four headers are always set, so a
 //! client can never smuggle its own `X-Tessera-*` values through to the app.
 
+use std::fmt::Write as _;
+
 use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use webauthn_rs::prelude::Url;
 
@@ -29,6 +31,9 @@ pub async fn verify(
         };
     }
     if session::current(&st.db, &headers).await?.is_some() {
+        if !same_site_write(&headers) {
+            return Err(AppError::Forbidden("cross-site request"));
+        }
         return Ok(allow(&st.cfg.user_name, "session", "-", "read-write"));
     }
     if wants_html(&headers) {
@@ -56,9 +61,10 @@ pub async fn verify_mcp(
         }
     }
     let mut challenge = match app_origin(&st.cfg, &headers) {
-        Some(origin) => {
-            format!(r#"Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource""#)
-        }
+        Some(origin) => format!(
+            r#"Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource{}""#,
+            metadata_suffix(&headers)
+        ),
         None => "Bearer".to_owned(),
     };
     // RFC 6750 §3.1: say why when a token was sent but isn't good.
@@ -84,6 +90,24 @@ async fn agent_grant(
     Ok(grant.map(|g| allow(&st.cfg.user_name, "token", &g.name, &g.scope)))
 }
 
+/// The path the client asked for (`/mcp`), so the metadata it is sent to names that
+/// exact resource (RFC 9728 §3.3). Empty for `/` or anything unusual.
+fn metadata_suffix(headers: &HeaderMap) -> String {
+    let path = headers
+        .get("x-forwarded-uri")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|uri| uri.split(['?', '#']).next())
+        .unwrap_or("");
+    let plain = path
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "/-._~".contains(c));
+    if plain && path.starts_with('/') && path != "/" && !path.contains("..") {
+        path.trim_end_matches('/').to_owned()
+    } else {
+        String::new()
+    }
+}
+
 /// The app's origin, e.g. `https://mcp.nikhilpaleti.com`, if it is one of our MCP servers.
 fn app_origin(cfg: &Config, headers: &HeaderMap) -> Option<String> {
     let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
@@ -95,14 +119,55 @@ fn app_origin(cfg: &Config, headers: &HeaderMap) -> Option<String> {
     oauth::resource_origin(cfg, &url)
 }
 
+/// 200 with all four headers, or 500: never a 200 that is missing one, which Caddy
+/// would let through without the app's identity headers.
 fn allow(user: &str, via: &str, token: &str, scope: &str) -> Response {
-    let headers = [
-        ("x-tessera-user", user.to_owned()),
-        ("x-tessera-via", via.to_owned()),
-        ("x-tessera-token", token.to_owned()),
-        ("x-tessera-scope", scope.to_owned()),
-    ];
-    (StatusCode::OK, headers).into_response()
+    let mut res = StatusCode::OK.into_response();
+    for (name, value) in [
+        ("x-tessera-user", user),
+        ("x-tessera-via", via),
+        ("x-tessera-token", token),
+        ("x-tessera-scope", scope),
+    ] {
+        match HeaderValue::from_str(&header_text(value)) {
+            Ok(v) => res.headers_mut().insert(name, v),
+            Err(_) => return AppError::Internal(format!("bad {name} value")).into_response(),
+        };
+    }
+    res
+}
+
+/// Header values must be visible ASCII: anything else (e.g. "Cláude") is
+/// percent-encoded as UTF-8, and so is `%` itself.
+fn header_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if (0x20..0x7f).contains(&b) && b != b'%' {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// A session may change things (any method but GET, HEAD, OPTIONS, and never a
+/// WebSocket upgrade) only from the app's own pages. Every subdomain is the same
+/// site, so `SameSite=Lax` alone lets one app's page post to another.
+fn same_site_write(headers: &HeaderMap) -> bool {
+    let method = app_method(headers);
+    if matches!(method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return true;
+    }
+    let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    if let Some(site) = get("sec-fetch-site") {
+        return matches!(site, "same-origin" | "none");
+    }
+    // Older browsers and non-browser clients: judge by Origin if there is one.
+    let own = get("x-forwarded-proto")
+        .zip(get("x-forwarded-host"))
+        .map(|(proto, host)| format!("{proto}://{host}"));
+    get("origin").is_none_or(|origin| Some(origin) == own.as_deref())
 }
 
 /// The token from `Authorization: Bearer …` (the scheme is case-insensitive).
@@ -168,7 +233,69 @@ fn original_url(headers: &HeaderMap) -> Option<Url> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::HeaderValue;
+
+    #[test]
+    fn header_values_are_ascii() {
+        assert_eq!(header_text("Claude"), "Claude");
+        assert_eq!(header_text("Cláude ✓ 100%"), "Cl%C3%A1ude %E2%9C%93 100%25");
+        assert_eq!(
+            allow("Nïkhil", "oauth", "Cláude", "read").status(),
+            StatusCode::OK
+        );
+    }
+
+    #[test]
+    fn sessions_write_only_from_the_same_origin() {
+        let h = |pairs: &[(&'static str, &'static str)]| {
+            let mut h = HeaderMap::new();
+            h.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+            h.insert(
+                "x-forwarded-host",
+                HeaderValue::from_static("slate.nikhilpaleti.com"),
+            );
+            for (k, v) in pairs {
+                h.insert(*k, HeaderValue::from_static(v));
+            }
+            h
+        };
+        let post = ("x-forwarded-method", "POST");
+        assert!(same_site_write(&h(&[("x-forwarded-method", "GET")])));
+        assert!(same_site_write(&h(&[
+            post,
+            ("sec-fetch-site", "same-origin")
+        ])));
+        assert!(!same_site_write(&h(&[
+            post,
+            ("sec-fetch-site", "same-site")
+        ])));
+        assert!(!same_site_write(&h(&[
+            post,
+            ("origin", "https://evil.nikhilpaleti.com")
+        ])));
+        assert!(same_site_write(&h(&[
+            post,
+            ("origin", "https://slate.nikhilpaleti.com")
+        ])));
+        assert!(same_site_write(&h(&[post])));
+        assert!(!same_site_write(&h(&[
+            ("x-forwarded-method", "GET"),
+            ("upgrade", "websocket"),
+            ("sec-fetch-site", "same-site")
+        ])));
+    }
+
+    #[test]
+    fn metadata_suffix_is_the_plain_path() {
+        let h = |uri: &'static str| {
+            let mut h = HeaderMap::new();
+            h.insert("x-forwarded-uri", HeaderValue::from_static(uri));
+            h
+        };
+        assert_eq!(metadata_suffix(&h("/mcp?x=1")), "/mcp");
+        assert_eq!(metadata_suffix(&h("/")), "");
+        assert_eq!(metadata_suffix(&h("/a\"b")), "");
+        assert_eq!(metadata_suffix(&h("/../x")), "");
+    }
 
     #[test]
     fn upgrades_count_as_writes() {
