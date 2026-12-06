@@ -24,6 +24,8 @@ cargo run -- --dev serve
 | `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.nikhilpaleti.com` |
 | `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
 | `TESSERA_ADMIN_PROXY_KEY` | unset | 32+ random characters, also given to Caddy |
+| `TESSERA_MCP_RESOURCES` | unset | `https://mcp.nikhilpaleti.com` (comma-separated) |
+| `TESSERA_OAUTH_REDIRECTS` | Claude's callbacks | same |
 | `TESSERA_DEV` | unset | unset (`--dev` for local development only) |
 | `TESSERA_USER_NAME` | `owner` | your name |
 
@@ -48,6 +50,7 @@ mcp.nikhilpaleti.com {
 }
 ```
 
+List every MCP host in `TESSERA_MCP_RESOURCES`; OAuth tokens work on those hosts only.
 Add `https://mcp.nikhilpaleti.com/mcp` as a connector in Claude; it will send you to
 tessera to sign in with your passkey and allow it. Approved apps are listed, and can be
 disconnected, on the admin site.

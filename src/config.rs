@@ -101,6 +101,16 @@ pub struct Config {
     )]
     pub oauth_redirects: Vec<String>,
 
+    /// MCP servers that OAuth clients may get tokens for, as origins, e.g.
+    /// `https://mcp.nikhilpaleti.com`. Other apps never accept OAuth tokens.
+    #[arg(
+        long,
+        env = "TESSERA_MCP_RESOURCES",
+        value_delimiter = ',',
+        global = true
+    )]
+    pub mcp_resources: Vec<Url>,
+
     /// Local development: passkeys on `localhost`, and this machine is the admin.
     #[arg(long, env = "TESSERA_DEV", global = true)]
     pub dev: bool,
@@ -191,6 +201,7 @@ impl Config {
             admin_login: Some("owner@example.com".into()),
             admin_proxy_key: Some("k".repeat(32)),
             oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
+            mcp_resources: vec!["https://mcp.nikhilpaleti.com".parse().unwrap()],
             dev: false,
             user_name: "owner".into(),
         }

@@ -60,11 +60,14 @@ fn issuer(cfg: &Config) -> String {
     cfg.origin.origin().ascii_serialization()
 }
 
-/// Normalise a `resource` (an MCP server URL) to its origin, if it is one of ours.
+/// Normalise a `resource` (an MCP server URL) to its origin, if it is one of the
+/// MCP servers in `TESSERA_MCP_RESOURCES`.
 pub fn resource_origin(cfg: &Config, resource: &str) -> Option<String> {
-    let url = Url::parse(resource).ok()?;
-    cfg.allows_return_to(&url)
-        .then(|| url.origin().ascii_serialization())
+    let origin = Url::parse(resource).ok()?.origin();
+    cfg.mcp_resources
+        .iter()
+        .any(|mcp| mcp.origin() == origin)
+        .then(|| origin.ascii_serialization())
 }
 
 #[cfg(test)]
@@ -79,6 +82,10 @@ mod tests {
             Some("https://mcp.nikhilpaleti.com")
         );
         assert_eq!(resource_origin(&cfg, "https://mcp.evil.example/mcp"), None);
+        assert_eq!(
+            resource_origin(&cfg, "https://slate.nikhilpaleti.com"),
+            None
+        );
         assert_eq!(resource_origin(&cfg, "http://mcp.nikhilpaleti.com"), None);
         assert_eq!(resource_origin(&cfg, "not a url"), None);
         assert_eq!(issuer(&cfg), "https://tessera.nikhilpaleti.com");

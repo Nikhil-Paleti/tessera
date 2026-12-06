@@ -3,7 +3,8 @@
 //! 2xx: Caddy lets the request through and copies `X-Tessera-*` onto it.
 //! Anything else is sent back to the client as is.
 //!
-//! A request carrying `Authorization: Bearer tsr_…` is judged on that token alone.
+//! A request carrying `Authorization: Bearer …` is judged on that token alone:
+//! agent tokens anywhere, OAuth tokens only on MCP servers (`/verify/mcp`).
 //! Otherwise the session cookie decides. All four headers are always set, so a
 //! client can never smuggle its own `X-Tessera-*` values through to the app.
 
@@ -22,7 +23,7 @@ pub async fn verify(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     if let Some(secret) = bearer(&headers) {
-        return match bearer_grant(&st, &headers, secret).await? {
+        return match agent_grant(&st, &headers, secret).await? {
             Some(allowed) => Ok(allowed),
             None => Err(AppError::Unauthorized("invalid token")),
         };
@@ -43,10 +44,15 @@ pub async fn verify_mcp(
     State(st): State<SharedState>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    if let Some(secret) = bearer(&headers)
-        && let Some(allowed) = bearer_grant(&st, &headers, secret).await?
-    {
-        return Ok(allowed);
+    if let Some(secret) = bearer(&headers) {
+        if let Some(origin) = app_origin(&st.cfg, &headers)
+            && let Some(client) = oauth::check_access(&st.db, secret, &origin).await?
+        {
+            return Ok(allow(&st.cfg.user_name, "oauth", &client, "read-write"));
+        }
+        if let Some(allowed) = agent_grant(&st, &headers, secret).await? {
+            return Ok(allowed);
+        }
     }
     let challenge = match app_origin(&st.cfg, &headers) {
         Some(origin) => {
@@ -62,23 +68,17 @@ pub async fn verify_mcp(
         .into_response())
 }
 
-/// An OAuth access token (bound to this app's origin) or an agent token (bound to its host).
-async fn bearer_grant(
+/// An agent token, bound to its host.
+async fn agent_grant(
     st: &SharedState,
     headers: &HeaderMap,
     secret: &str,
 ) -> Result<Option<Response>, AppError> {
-    let user = &st.cfg.user_name;
-    if let Some(origin) = app_origin(&st.cfg, headers)
-        && let Some(client) = oauth::check_access(&st.db, secret, &origin).await?
-    {
-        return Ok(Some(allow(user, "oauth", &client, "read-write")));
-    }
     let grant = tokens::check(&st.db, secret, &app_host(headers), &app_method(headers)).await?;
-    Ok(grant.map(|g| allow(user, "token", &g.name, &g.scope)))
+    Ok(grant.map(|g| allow(&st.cfg.user_name, "token", &g.name, &g.scope)))
 }
 
-/// The app's origin, e.g. `https://mcp.nikhilpaleti.com`, if it is one of ours.
+/// The app's origin, e.g. `https://mcp.nikhilpaleti.com`, if it is one of our MCP servers.
 fn app_origin(cfg: &Config, headers: &HeaderMap) -> Option<String> {
     let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let url = format!(
