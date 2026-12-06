@@ -86,7 +86,23 @@ admin.nikhilpaleti.com {
 
 slate.nikhilpaleti.com {
 	import tessera
-	reverse_proxy 127.0.0.1:8001
+	reverse_proxy 127.0.0.1:8001 {
+		# The session cookie opens every app; the app itself never needs it.
+		header_up Cookie "tessera_session=[^;]*;?\s*" ""
+	}
+}
+```
+
+- Apps trust only the exact `X-Tessera-User` and `X-Tessera-Via` headers. tessera always
+  sets all four `X-Tessera-*` headers, so a client can't supply its own. Frameworks that
+  treat `_` like `-` (CGI, PHP) could still read a client's `X_Tessera_User`.
+- Keep `/verify` and `/verify/mcp` off the public tessera site:
+
+```
+tessera.nikhilpaleti.com {
+	@internal path /verify /verify/*
+	respond @internal 404
+	reverse_proxy 127.0.0.1:7000
 }
 ```
 
