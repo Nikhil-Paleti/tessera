@@ -9,7 +9,7 @@ mod token;
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, Uri, header};
 use serde_json::{Value, json};
 use webauthn_rs::prelude::Url;
 
@@ -36,18 +36,26 @@ pub async fn server_metadata(State(st): State<SharedState>) -> Json<Value> {
     }))
 }
 
-/// `GET /.well-known/oauth-protected-resource` on an MCP host. Caddy routes this
-/// path on each MCP host to tessera, so the MCP server itself stays auth-free.
+/// `GET /.well-known/oauth-protected-resource[/path]` on an MCP host. Caddy routes
+/// this path on each MCP host to tessera, so the MCP server itself stays auth-free.
+/// With a path (`…/oauth-protected-resource/mcp`), the resource is that path on the
+/// host, as RFC 9728 §3.3 requires; tokens are still bound to the host's origin.
 pub async fn resource_metadata(
     State(st): State<SharedState>,
     headers: HeaderMap,
+    uri: Uri,
 ) -> Result<Json<Value>, AppError> {
     let host = headers
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let resource = resource_origin(&st.cfg, &format!("{}://{host}", st.cfg.origin.scheme()))
+    let origin = resource_origin(&st.cfg, &format!("{}://{host}", st.cfg.origin.scheme()))
         .ok_or(AppError::BadRequest("not one of our hosts"))?;
+    let path = uri
+        .path()
+        .strip_prefix("/.well-known/oauth-protected-resource")
+        .unwrap_or("");
+    let resource = format!("{origin}{path}");
     Ok(Json(json!({
         "resource": resource,
         "authorization_servers": [issuer(&st.cfg)],
@@ -58,6 +66,14 @@ pub async fn resource_metadata(
 /// The issuer is the login site's origin, without a trailing slash.
 fn issuer(cfg: &Config) -> String {
     cfg.origin.origin().ascii_serialization()
+}
+
+/// The resource a client means when it doesn't say: the only MCP server, if there is one.
+pub fn default_resource(cfg: &Config) -> Option<String> {
+    match cfg.mcp_resources.as_slice() {
+        [only] => Some(only.origin().ascii_serialization()),
+        _ => None,
+    }
 }
 
 /// Normalise a `resource` (an MCP server URL) to its origin, if it is one of the

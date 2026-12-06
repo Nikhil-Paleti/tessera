@@ -13,7 +13,7 @@ use serde::Deserialize;
 use webauthn_rs::prelude::Url;
 
 use super::register::valid_redirect;
-use super::{issuer, resource_origin};
+use super::{default_resource, issuer, resource_origin};
 use crate::crypto::{hash_token, now, random_token};
 use crate::db;
 use crate::error::AppError;
@@ -29,7 +29,8 @@ pub struct Params {
     redirect_uri: String,
     code_challenge: String,
     code_challenge_method: String,
-    resource: String,
+    /// RFC 8707. Optional: without it, the only MCP server is meant.
+    resource: Option<String>,
     state: Option<String>,
     scope: Option<String>,
 }
@@ -185,7 +186,11 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>
             &[("error", "invalid_request")],
         )));
     }
-    let Some(resource) = resource_origin(&st.cfg, &p.resource) else {
+    let resource = match &p.resource {
+        Some(r) => resource_origin(&st.cfg, r),
+        None => default_resource(&st.cfg),
+    };
+    let Some(resource) = resource else {
         return Ok(Err(back_to_client(
             redirect,
             p,
@@ -217,8 +222,8 @@ fn form_fields(p: &Params) -> Vec<(&'static str, &str)> {
         ("redirect_uri", &p.redirect_uri),
         ("code_challenge", &p.code_challenge),
         ("code_challenge_method", &p.code_challenge_method),
-        ("resource", &p.resource),
     ];
+    fields.extend(p.resource.as_deref().map(|s| ("resource", s)));
     fields.extend(p.state.as_deref().map(|s| ("state", s)));
     fields.extend(p.scope.as_deref().map(|s| ("scope", s)));
     fields

@@ -44,7 +44,8 @@ pub async fn verify_mcp(
     State(st): State<SharedState>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    if let Some(secret) = bearer(&headers) {
+    let presented = bearer(&headers);
+    if let Some(secret) = presented {
         if let Some(origin) = app_origin(&st.cfg, &headers)
             && let Some(client) = oauth::check_access(&st.db, secret, &origin).await?
         {
@@ -54,12 +55,17 @@ pub async fn verify_mcp(
             return Ok(allowed);
         }
     }
-    let challenge = match app_origin(&st.cfg, &headers) {
+    let mut challenge = match app_origin(&st.cfg, &headers) {
         Some(origin) => {
             format!(r#"Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource""#)
         }
         None => "Bearer".to_owned(),
     };
+    // RFC 6750 §3.1: say why when a token was sent but isn't good.
+    if presented.is_some() {
+        challenge.push_str(if challenge == "Bearer" { " " } else { ", " });
+        challenge.push_str(r#"error="invalid_token""#);
+    }
     Ok((
         StatusCode::UNAUTHORIZED,
         [(header::WWW_AUTHENTICATE, challenge)],
