@@ -5,18 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in · tessera</title>
   <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" href="/static/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/tessera.css">
   <script src="/static/tessera.js" defer></script>
 </head>
 <body>
-  <main class="card">
-    <img class="logo" src="/static/logo.svg" alt="">
-    <h1>tessera</h1>
-    <p class="muted">Sign in with your passkey.</p>
-    <form>
-      <button id="login" type="submit">Sign in with passkey</button>
-    </form>
-    <p id="status" role="status"></p>
+  <main>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
+    <div class="card">
+      <h1>Sign in</h1>
+      <p class="muted">Use your passkey to continue.</p>
+      <form>
+        <button id="login" type="submit">Sign in with passkey</button>
+      </form>
+      <p id="status" role="status"></p>
+    </div>
   </main>
 </body>
 </html>

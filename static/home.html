@@ -5,16 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>tessera</title>
   <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" href="/static/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/tessera.css">
 </head>
 <body>
-  <main class="card">
-    <img class="logo" src="/static/logo.svg" alt="">
-    <h1>tessera</h1>
-    <p>Signed in with <strong>{{passkey}}</strong>.</p>
-    <form method="post" action="/logout">
-      <button class="secondary" type="submit">Sign out</button>
-    </form>
+  <main>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
+    <div class="card">
+      <h1>You're signed in</h1>
+      <p class="muted">With <strong>{{passkey}}</strong>.</p>
+      <form method="post" action="/logout">
+        <button class="secondary" type="submit">Sign out</button>
+      </form>
+    </div>
   </main>
 </body>
 </html>

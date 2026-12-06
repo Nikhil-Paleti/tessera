@@ -5,19 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Allow access? · tessera</title>
   <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" href="/static/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/tessera.css">
 </head>
 <body>
-  <main class="card">
-    <img class="logo" src="/static/logo.svg" alt="">
-    <h1>Allow access?</h1>
-    <p><strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you.</p>
-    <p class="muted">You'll be sent back to {{redirect_host}}.</p>
-    <form method="post" action="/oauth/authorize">
-      {{fields}}
-      <button type="submit" name="decision" value="allow">Allow</button>
-      <button class="secondary" type="submit" name="decision" value="deny">Deny</button>
-    </form>
+  <main>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
+    <div class="card">
+      <h1>Allow access?</h1>
+      <p class="muted"><strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you.</p>
+      <form method="post" action="/oauth/authorize">
+        {{fields}}
+        <button type="submit" name="decision" value="allow">Allow</button>
+        <button class="secondary" type="submit" name="decision" value="deny">Deny</button>
+      </form>
+      <p class="note">You'll be sent back to <strong>{{redirect_host}}</strong>.</p>
+    </div>
   </main>
 </body>
 </html>
