@@ -23,7 +23,10 @@ use crate::session;
 pub struct AppState {
     pub cfg: Config,
     pub db: SqlitePool,
+    /// Passkey ceremonies on the login site.
     pub webauthn: Webauthn,
+    /// Passkey ceremonies on the admin site (adding passkeys, confirming changes).
+    pub admin_webauthn: Webauthn,
     pub logins: Pending<PasskeyAuthentication>,
     pub enrollments: Pending<crate::admin::Enrolling>,
     pub admin_checks: Pending<PasskeyAuthentication>,

@@ -45,7 +45,7 @@ pub async fn start(
         .map(|p| p.passkey.cred_id().clone())
         .collect();
     let (options, registration) = st
-        .webauthn
+        .admin_webauthn
         .start_passkey_registration(
             USER_ID,
             &st.cfg.user_name,
@@ -77,13 +77,15 @@ pub async fn finish(
     headers: HeaderMap,
     Json(req): Json<FinishRequest>,
 ) -> Result<StatusCode, AppError> {
+    // Again: a first-passkey enrolment started with none must not finish once one exists.
+    confirm::require(&st, &headers).await?;
     let ip = client_ip(&headers, peer);
     let pending = st
         .enrollments
         .take(&req.id)
         .ok_or(AppError::Unauthorized("timed out, try again"))?;
     let passkey = st
-        .webauthn
+        .admin_webauthn
         .finish_passkey_registration(&req.credential, &pending.registration)
         .map_err(|e| {
             tracing::warn!("passkey registration failed: {e}");
@@ -104,12 +106,19 @@ pub async fn remove(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
     confirm::require(&st, &headers).await?;
-    let name: Option<String> =
-        sqlx::query_scalar("DELETE FROM passkey WHERE id = ? RETURNING name")
-            .bind(id)
-            .fetch_optional(&st.db)
-            .await?;
-    let name = name.ok_or(AppError::BadRequest("no such passkey"))?;
+    // Never the last one: with none left, anyone on the tailnet could add the first.
+    // That stays a job for `tessera passkeys remove` on the server.
+    let name: Option<String> = sqlx::query_scalar(
+        "DELETE FROM passkey WHERE id = ? AND (SELECT COUNT(*) FROM passkey) > 1 RETURNING name",
+    )
+    .bind(id)
+    .fetch_optional(&st.db)
+    .await?;
+    let name = name.ok_or(AppError::BadRequest(
+        "no such passkey, or it is your last one",
+    ))?;
+    // A confirmation made with the removed passkey mustn't outlive it.
+    st.confirmations.clear();
     let detail = format!("{name} (by {by})");
     db::audit(
         &st.db,
