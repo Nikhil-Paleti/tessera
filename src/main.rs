@@ -29,9 +29,15 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
-    let db = db::open(&cli.config.db)
+    // Only the server may create the database: a recovery command run with the wrong
+    // TESSERA_DB must fail, not show an empty new one.
+    let serving = matches!(cli.command, Command::Serve);
+    let db = db::open(&cli.config.db, serving)
         .await
         .with_context(|| format!("opening database {}", cli.config.db.display()))?;
+    if !serving {
+        eprintln!("database: {}", cli.config.db.display());
+    }
 
     match cli.command {
         Command::Serve => serve(cli.config, db).await,

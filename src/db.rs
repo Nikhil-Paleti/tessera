@@ -8,10 +8,11 @@ use webauthn_rs::prelude::Passkey;
 use crate::crypto::{b64url, now};
 use crate::error::AppError;
 
-pub async fn open(path: &Path) -> anyhow::Result<SqlitePool> {
+/// Open (and migrate) the database. `create`: make the file if it is missing.
+pub async fn open(path: &Path, create: bool) -> anyhow::Result<SqlitePool> {
     let opts = SqliteConnectOptions::from_str("sqlite:")?
         .filename(path)
-        .create_if_missing(true)
+        .create_if_missing(create)
         .journal_mode(SqliteJournalMode::Wal)
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5));
