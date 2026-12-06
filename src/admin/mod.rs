@@ -21,9 +21,9 @@ use serde::Serialize;
 use webauthn_rs::prelude::Url;
 
 use crate::crypto::now;
-use crate::{db, session};
 use crate::error::AppError;
 use crate::web::{self, SharedState, client_ip};
+use crate::{db, session};
 use identity::Admin;
 
 pub fn router(state: SharedState) -> Router {

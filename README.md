@@ -5,10 +5,10 @@ Passkey-only login for my apps on `*.nikhilpaleti.com`. Rust, single binary, SQL
 ## Run locally
 
 ```
-cargo run -- serve
+cargo run -- --dev serve
 ```
 
-- Admin site: http://localhost:7002. Add a passkey there (in dev, this machine is trusted).
+- Admin site: http://localhost:7002. Add a passkey there (with `--dev`, this machine is trusted).
 - Login site: http://localhost:7000/login. Sign in with that passkey.
 
 ## Settings
@@ -23,6 +23,8 @@ cargo run -- serve
 | `TESSERA_ADMIN_LISTEN` | `127.0.0.1:7002` | same |
 | `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.nikhilpaleti.com` |
 | `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
+| `TESSERA_ADMIN_PROXY_KEY` | unset | 32+ random characters, also given to Caddy |
+| `TESSERA_DEV` | unset | unset (`--dev` for local development only) |
 | `TESSERA_USER_NAME` | `owner` | your name |
 
 ## MCP servers (Claude connectors)
@@ -53,12 +55,19 @@ disconnected, on the admin site.
 ## Admin site
 
 Passkeys are only ever added on the admin site. Caddy serves it on the Tailscale IP only,
-and tessera checks with `tailscale whois` that the caller is `TESSERA_ADMIN_LOGIN`:
+and tessera checks with `tailscale whois` that the caller is `TESSERA_ADMIN_LOGIN`.
+It refuses the server's own node and tagged devices.
+
+Caddy proves a request came through it with a shared key; without it, any process on the
+server could claim any client IP. Keep the key in root-only files (`chmod 600`) for both
+Caddy and tessera:
 
 ```
 admin.nikhilpaleti.com {
 	bind <tailscale IP>
-	reverse_proxy 127.0.0.1:7002
+	reverse_proxy 127.0.0.1:7002 {
+		header_up X-Tessera-Admin-Key {env.TESSERA_ADMIN_PROXY_KEY}
+	}
 }
 ```
 

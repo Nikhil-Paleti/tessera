@@ -80,6 +80,20 @@ pub struct Config {
     #[arg(long, env = "TESSERA_ADMIN_LOGIN", global = true)]
     pub admin_login: Option<String>,
 
+    /// Secret that Caddy adds to every admin request as `X-Tessera-Admin-Key`, at least
+    /// 32 characters. Without it, `X-Forwarded-For` could come from any local process.
+    #[arg(
+        long,
+        env = "TESSERA_ADMIN_PROXY_KEY",
+        hide_env_values = true,
+        global = true
+    )]
+    pub admin_proxy_key: Option<String>,
+
+    /// Local development: passkeys on `localhost`, and this machine is the admin.
+    #[arg(long, env = "TESSERA_DEV", global = true)]
+    pub dev: bool,
+
     /// Account name shown in the passkey picker.
     #[arg(
         long,
@@ -91,9 +105,33 @@ pub struct Config {
 }
 
 impl Config {
-    /// Local development: passkeys bound to `localhost`.
     pub fn is_dev(&self) -> bool {
-        self.rp_id == "localhost"
+        self.dev
+    }
+
+    /// Refuse settings that would quietly weaken the admin site or the cookies.
+    pub fn check(&self) -> anyhow::Result<()> {
+        if self.dev {
+            anyhow::ensure!(
+                self.rp_id == "localhost",
+                "--dev only works with TESSERA_RP_ID=localhost"
+            );
+            return Ok(());
+        }
+        anyhow::ensure!(
+            self.rp_id != "localhost",
+            "set TESSERA_RP_ID (or pass --dev for local development)"
+        );
+        anyhow::ensure!(
+            self.origin.scheme() == "https" && self.admin_origin.scheme() == "https",
+            "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be https"
+        );
+        anyhow::ensure!(self.admin_login.is_some(), "set TESSERA_ADMIN_LOGIN");
+        anyhow::ensure!(
+            self.admin_proxy_key.as_ref().is_some_and(|k| k.len() >= 32),
+            "set TESSERA_ADMIN_PROXY_KEY to at least 32 random characters"
+        );
+        Ok(())
     }
 
     pub fn secure_cookies(&self) -> bool {
@@ -139,7 +177,9 @@ impl Config {
             cookie_domain: cookie_domain.map(Into::into),
             admin_listen: "127.0.0.1:7002".parse().unwrap(),
             admin_origin: "https://admin.nikhilpaleti.com".parse().unwrap(),
-            admin_login: None,
+            admin_login: Some("owner@example.com".into()),
+            admin_proxy_key: Some("k".repeat(32)),
+            dev: false,
             user_name: "owner".into(),
         }
     }

@@ -39,6 +39,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
+    cfg.check()?;
     let webauthn = WebauthnBuilder::new(&cfg.rp_id, &cfg.origin)
         .context("TESSERA_ORIGIN must be on TESSERA_RP_ID or one of its subdomains")?
         .rp_name("tessera")
@@ -52,8 +53,8 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         logins: pending::Pending::new(),
         enrollments: pending::Pending::new(),
     });
-    if cfg.admin_login.is_none() && !cfg.is_dev() {
-        tracing::warn!("TESSERA_ADMIN_LOGIN is not set: the admin site will refuse everyone");
+    if cfg.is_dev() {
+        tracing::warn!("dev mode: anything on this machine can use the admin site");
     }
 
     tokio::try_join!(
