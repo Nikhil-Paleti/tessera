@@ -1,5 +1,6 @@
 mod enroll;
 mod login;
+mod verify;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -40,6 +41,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/login/finish", post(login::finish))
         .route("/logout", post(logout))
         .route("/whoami", get(whoami))
+        .route("/verify", get(verify::verify))
         .route("/healthz", get(|| async { "ok" }))
         .route("/static/tessera.js", get(js))
         .route("/static/tessera.css", get(css));
