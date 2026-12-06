@@ -39,6 +39,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/logout", post(logout))
         .route("/whoami", get(whoami))
         .route("/verify", get(verify::verify))
+        .route("/verify/mcp", get(verify::verify_mcp))
         .route("/healthz", get(|| async { "ok" }))
         .route(
             "/.well-known/oauth-authorization-server",
@@ -53,6 +54,11 @@ pub fn router(state: SharedState) -> Router {
             get(oauth::resource_metadata),
         )
         .route("/oauth/register", post(oauth::register))
+        .route(
+            "/oauth/authorize",
+            get(oauth::authorize_page).post(oauth::authorize_decide),
+        )
+        .route("/oauth/token", post(oauth::token))
         .merge(static_routes());
 
     harden(app.with_state(state))
@@ -194,7 +200,7 @@ pub fn safe_next(cfg: &Config, next: Option<&str>) -> String {
     }
 }
 
-fn escape_html(s: &str) -> String {
+pub fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -206,23 +212,9 @@ fn escape_html(s: &str) -> String {
 mod tests {
     use super::*;
 
-    fn config(origin: &str, cookie_domain: Option<&str>) -> Config {
-        Config {
-            listen: "127.0.0.1:7000".parse().unwrap(),
-            db: "tessera.db".into(),
-            rp_id: "nikhilpaleti.com".into(),
-            origin: origin.parse().unwrap(),
-            cookie_domain: cookie_domain.map(Into::into),
-            admin_listen: "127.0.0.1:7002".parse().unwrap(),
-            admin_origin: "http://localhost:7002".parse().unwrap(),
-            admin_login: None,
-            user_name: "owner".into(),
-        }
-    }
-
     #[test]
     fn next_allows_local_paths() {
-        let cfg = config("http://localhost:7000", None);
+        let cfg = Config::for_tests_at("http://localhost:7000", None);
         assert_eq!(safe_next(&cfg, Some("/notes?x=1")), "/notes?x=1");
         assert_eq!(safe_next(&cfg, None), "/");
         assert_eq!(safe_next(&cfg, Some("//evil.example")), "/");
@@ -232,7 +224,8 @@ mod tests {
 
     #[test]
     fn next_allows_own_subdomains_only() {
-        let cfg = config("https://tessera.nikhilpaleti.com", Some("nikhilpaleti.com"));
+        let cfg =
+            Config::for_tests_at("https://tessera.nikhilpaleti.com", Some("nikhilpaleti.com"));
         let ok = |u: &str| safe_next(&cfg, Some(u)) == u;
         assert!(ok("https://slate.nikhilpaleti.com/notes?x=1"));
         assert!(ok("https://nikhilpaleti.com/"));
@@ -246,7 +239,7 @@ mod tests {
 
     #[test]
     fn next_in_dev_allows_origin_host_on_any_port() {
-        let cfg = config("http://localhost:7000", None);
+        let cfg = Config::for_tests_at("http://localhost:7000", None);
         assert_eq!(
             safe_next(&cfg, Some("http://localhost:8080/app")),
             "http://localhost:8080/app"

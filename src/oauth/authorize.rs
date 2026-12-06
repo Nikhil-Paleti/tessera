@@ -1,0 +1,217 @@
+//! `/oauth/authorize`: the user signs in with their passkey (if needed), sees who
+//! is asking, and allows or denies. Allowing sends a one-minute, single-use code
+//! back to the client.
+
+use std::fmt::Write as _;
+use std::net::SocketAddr;
+
+use axum::Form;
+use axum::extract::{ConnectInfo, Query, State};
+use axum::http::{HeaderMap, header};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use serde::Deserialize;
+use webauthn_rs::prelude::Url;
+
+use super::{issuer, resource_origin};
+use crate::crypto::{hash_token, now, random_token};
+use crate::db;
+use crate::error::AppError;
+use crate::session;
+use crate::web::{SharedState, client_ip, escape_html};
+
+const CODE_SECS: i64 = 60;
+
+#[derive(Deserialize)]
+pub struct Params {
+    response_type: String,
+    client_id: String,
+    redirect_uri: String,
+    code_challenge: String,
+    code_challenge_method: String,
+    resource: String,
+    state: Option<String>,
+    scope: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Decision {
+    #[serde(flatten)]
+    params: Params,
+    decision: String,
+}
+
+/// A request that passed every check.
+struct Checked {
+    client_name: String,
+    redirect: Url,
+    resource: String,
+}
+
+pub async fn page(
+    State(st): State<SharedState>,
+    Query(params): Query<Params>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let checked = match check(&st, &params).await? {
+        Ok(c) => c,
+        Err(rejected) => return Ok(rejected),
+    };
+    if session::current(&st.db, &headers).await?.is_none() {
+        let mut back = st.cfg.origin.join("oauth/authorize").expect("valid origin");
+        back.query_pairs_mut().extend_pairs(form_fields(&params));
+        let next = format!("{}?{}", back.path(), back.query().unwrap_or(""));
+        let mut login = st.cfg.origin.join("login").expect("valid origin");
+        login.query_pairs_mut().append_pair("next", &next);
+        return Ok(Redirect::to(login.as_str()).into_response());
+    }
+
+    let mut hidden = String::new();
+    for (name, value) in form_fields(&params) {
+        let _ = write!(
+            hidden,
+            r#"<input type="hidden" name="{name}" value="{}">"#,
+            escape_html(value)
+        );
+    }
+    let page = include_str!("../../static/consent.html")
+        .replace("{{client}}", &escape_html(&checked.client_name))
+        .replace("{{resource}}", &escape_html(&checked.resource))
+        .replace(
+            "{{redirect_host}}",
+            &escape_html(checked.redirect.host_str().unwrap_or("")),
+        )
+        .replace("{{fields}}", &hidden);
+    // The form's answer redirects to the client, so `form-action` must allow its origin.
+    let csp = format!(
+        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' {}",
+        checked.redirect.origin().ascii_serialization()
+    );
+    Ok(([(header::CONTENT_SECURITY_POLICY, csp)], Html(page)).into_response())
+}
+
+pub async fn decide(
+    State(st): State<SharedState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Form(form): Form<Decision>,
+) -> Result<Response, AppError> {
+    let ours = st.cfg.origin.origin().ascii_serialization();
+    if headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) != Some(ours.as_str()) {
+        return Err(AppError::Forbidden("cross-site request"));
+    }
+    if session::current(&st.db, &headers).await?.is_none() {
+        return Err(AppError::Unauthorized("sign in first"));
+    }
+    let checked = match check(&st, &form.params).await? {
+        Ok(c) => c,
+        Err(rejected) => return Ok(rejected),
+    };
+    if form.decision != "allow" {
+        return Ok(back_to_client(
+            checked.redirect,
+            &form.params,
+            &[("error", "access_denied")],
+        ));
+    }
+
+    let t = now();
+    sqlx::query("DELETE FROM oauth_code WHERE expires_at <= ?")
+        .bind(t)
+        .execute(&st.db)
+        .await?;
+    let code = random_token();
+    sqlx::query(
+        "INSERT INTO oauth_code (code_hash, client_id, redirect_uri, code_challenge, resource, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(hash_token(&code))
+    .bind(&form.params.client_id)
+    .bind(&form.params.redirect_uri)
+    .bind(&form.params.code_challenge)
+    .bind(&checked.resource)
+    .bind(t + CODE_SECS)
+    .execute(&st.db)
+    .await?;
+    let detail = format!("{} for {}", checked.client_name, checked.resource);
+    db::audit(
+        &st.db,
+        "connection_allowed",
+        Some(&detail),
+        Some(&client_ip(&headers, peer)),
+    )
+    .await;
+    let iss = issuer(&st.cfg);
+    Ok(back_to_client(
+        checked.redirect,
+        &form.params,
+        &[("code", &code), ("iss", &iss)],
+    ))
+}
+
+/// Validate a request. A bad client or redirect URI is shown as an error page
+/// (never redirect to an unchecked URI); other problems go back to the client.
+async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>, AppError> {
+    let client: Option<(String, String)> =
+        sqlx::query_as("SELECT name, redirect_uris FROM oauth_client WHERE client_id = ?")
+            .bind(&p.client_id)
+            .fetch_optional(&st.db)
+            .await?;
+    let Some((client_name, uris)) = client else {
+        return Err(AppError::BadRequest("unknown client"));
+    };
+    let uris: Vec<String> = serde_json::from_str(&uris)?;
+    let redirect = match Url::parse(&p.redirect_uri) {
+        Ok(url) if uris.contains(&p.redirect_uri) => url,
+        _ => {
+            return Err(AppError::BadRequest(
+                "redirect_uri is not registered for this client",
+            ));
+        }
+    };
+
+    let pkce_ok = p.code_challenge_method == "S256" && p.code_challenge.len() == 43;
+    if p.response_type != "code" || !pkce_ok {
+        return Ok(Err(back_to_client(
+            redirect,
+            p,
+            &[("error", "invalid_request")],
+        )));
+    }
+    let Some(resource) = resource_origin(&st.cfg, &p.resource) else {
+        return Ok(Err(back_to_client(
+            redirect,
+            p,
+            &[("error", "invalid_target")],
+        )));
+    };
+    Ok(Ok(Checked {
+        client_name,
+        redirect,
+        resource,
+    }))
+}
+
+fn back_to_client(mut redirect: Url, p: &Params, pairs: &[(&str, &str)]) -> Response {
+    {
+        let mut query = redirect.query_pairs_mut();
+        query.extend_pairs(pairs);
+        if let Some(state) = &p.state {
+            query.append_pair("state", state);
+        }
+    }
+    Redirect::to(redirect.as_str()).into_response()
+}
+
+fn form_fields(p: &Params) -> Vec<(&'static str, &str)> {
+    let mut fields = vec![
+        ("response_type", p.response_type.as_str()),
+        ("client_id", &p.client_id),
+        ("redirect_uri", &p.redirect_uri),
+        ("code_challenge", &p.code_challenge),
+        ("code_challenge_method", &p.code_challenge_method),
+        ("resource", &p.resource),
+    ];
+    fields.extend(p.state.as_deref().map(|s| ("state", s)));
+    fields.extend(p.scope.as_deref().map(|s| ("scope", s)));
+    fields
+}

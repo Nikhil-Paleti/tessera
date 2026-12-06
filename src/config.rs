@@ -122,3 +122,25 @@ impl Config {
             && url.password().is_none()
     }
 }
+
+#[cfg(test)]
+impl Config {
+    /// Production-like settings for tests: `https://tessera.nikhilpaleti.com`.
+    pub fn for_tests() -> Self {
+        Self::for_tests_at("https://tessera.nikhilpaleti.com", Some("nikhilpaleti.com"))
+    }
+
+    pub fn for_tests_at(origin: &str, cookie_domain: Option<&str>) -> Self {
+        Self {
+            listen: "127.0.0.1:7000".parse().unwrap(),
+            db: "tessera.db".into(),
+            rp_id: "nikhilpaleti.com".into(),
+            origin: origin.parse().unwrap(),
+            cookie_domain: cookie_domain.map(Into::into),
+            admin_listen: "127.0.0.1:7002".parse().unwrap(),
+            admin_origin: "https://admin.nikhilpaleti.com".parse().unwrap(),
+            admin_login: None,
+            user_name: "owner".into(),
+        }
+    }
+}

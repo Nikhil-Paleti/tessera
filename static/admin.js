@@ -89,6 +89,21 @@ async function refresh() {
     ),
     "No tokens.",
   );
+  fill(
+    "connections",
+    data.connections.map((c) =>
+      row([
+        c.client,
+        c.resource,
+        when(c.created_at),
+        when(c.last_used_at),
+        actionButton("Disconnect", `Disconnect "${c.client}" from ${c.resource}?`, () =>
+          send("DELETE", `/api/connections/${c.id}`),
+        ),
+      ]),
+    ),
+    "None yet.",
+  );
   fill("audit", data.audit.map((a) => row([when(a.at), a.event, a.detail, a.ip])), "Nothing yet.");
 }
 

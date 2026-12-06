@@ -35,6 +35,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/passkeys/{id}", delete(passkeys::remove))
         .route("/api/tokens", post(tokens::create))
         .route("/api/tokens/{id}", delete(tokens::revoke))
+        .route("/api/connections/{id}", delete(end_connection))
         .route("/api/sessions", delete(end_all_sessions))
         .route("/api/sessions/{id}", delete(end_session))
         .merge(web::static_routes())
@@ -113,6 +114,15 @@ struct TokenRow {
 }
 
 #[derive(Serialize, sqlx::FromRow)]
+struct ConnectionRow {
+    id: i64,
+    client: String,
+    resource: String,
+    created_at: i64,
+    last_used_at: i64,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
 struct AuditRow {
     at: i64,
     event: String,
@@ -126,6 +136,7 @@ struct Overview {
     passkeys: Vec<PasskeyRow>,
     sessions: Vec<SessionRow>,
     tokens: Vec<TokenRow>,
+    connections: Vec<ConnectionRow>,
     audit: Vec<AuditRow>,
 }
 
@@ -150,6 +161,13 @@ async fn overview(
     )
     .fetch_all(&st.db)
     .await?;
+    let connections = sqlx::query_as(
+        "SELECT g.id, c.name AS client, g.resource, g.created_at, g.last_used_at
+         FROM oauth_grant g JOIN oauth_client c ON c.client_id = g.client_id
+         ORDER BY g.last_used_at DESC",
+    )
+    .fetch_all(&st.db)
+    .await?;
     let audit = sqlx::query_as("SELECT at, event, detail, ip FROM audit ORDER BY id DESC LIMIT 50")
         .fetch_all(&st.db)
         .await?;
@@ -158,6 +176,7 @@ async fn overview(
         passkeys,
         sessions,
         tokens,
+        connections,
         audit,
     }))
 }
@@ -177,6 +196,30 @@ async fn end_session(
     db::audit(
         &st.db,
         "signed_out",
+        Some(&detail),
+        Some(&client_ip(&headers, peer)),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn end_connection(
+    State(st): State<SharedState>,
+    Extension(Admin(by)): Extension<Admin>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, AppError> {
+    let resource: Option<String> =
+        sqlx::query_scalar("DELETE FROM oauth_grant WHERE id = ? RETURNING resource")
+            .bind(id)
+            .fetch_optional(&st.db)
+            .await?;
+    let resource = resource.ok_or(AppError::BadRequest("no such connection"))?;
+    let detail = format!("{resource} (by {by})");
+    db::audit(
+        &st.db,
+        "connection_revoked",
         Some(&detail),
         Some(&client_ip(&headers, peer)),
     )

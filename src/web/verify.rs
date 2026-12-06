@@ -15,17 +15,15 @@ use webauthn_rs::prelude::Url;
 use super::SharedState;
 use crate::config::Config;
 use crate::error::AppError;
-use crate::{session, tokens};
+use crate::{oauth, session, tokens};
 
 pub async fn verify(
     State(st): State<SharedState>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     if let Some(secret) = bearer(&headers) {
-        let grant =
-            tokens::check(&st.db, secret, &app_host(&headers), &app_method(&headers)).await?;
-        return match grant {
-            Some(g) => Ok(allow(&st.cfg.user_name, "token", &g.name, &g.scope)),
+        return match bearer_grant(&st, &headers, secret).await? {
+            Some(allowed) => Ok(allowed),
             None => Err(AppError::Unauthorized("invalid token")),
         };
     }
@@ -37,6 +35,58 @@ pub async fn verify(
     } else {
         Err(AppError::Unauthorized("sign in required"))
     }
+}
+
+/// For MCP servers: bearer tokens only (no cookies), and a 401 that tells the
+/// client where to find our OAuth metadata, as the MCP spec requires.
+pub async fn verify_mcp(
+    State(st): State<SharedState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    if let Some(secret) = bearer(&headers)
+        && let Some(allowed) = bearer_grant(&st, &headers, secret).await?
+    {
+        return Ok(allowed);
+    }
+    let challenge = match app_origin(&st.cfg, &headers) {
+        Some(origin) => {
+            format!(r#"Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource""#)
+        }
+        None => "Bearer".to_owned(),
+    };
+    Ok((
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, challenge)],
+        axum::Json(serde_json::json!({ "error": "sign in required" })),
+    )
+        .into_response())
+}
+
+/// An OAuth access token (bound to this app's origin) or an agent token (bound to its host).
+async fn bearer_grant(
+    st: &SharedState,
+    headers: &HeaderMap,
+    secret: &str,
+) -> Result<Option<Response>, AppError> {
+    let user = &st.cfg.user_name;
+    if let Some(origin) = app_origin(&st.cfg, headers)
+        && let Some(client) = oauth::check_access(&st.db, secret, &origin).await?
+    {
+        return Ok(Some(allow(user, "oauth", &client, "read-write")));
+    }
+    let grant = tokens::check(&st.db, secret, &app_host(headers), &app_method(headers)).await?;
+    Ok(grant.map(|g| allow(user, "token", &g.name, &g.scope)))
+}
+
+/// The app's origin, e.g. `https://mcp.nikhilpaleti.com`, if it is one of ours.
+fn app_origin(cfg: &Config, headers: &HeaderMap) -> Option<String> {
+    let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let url = format!(
+        "{}://{}",
+        get("x-forwarded-proto")?,
+        get("x-forwarded-host")?
+    );
+    oauth::resource_origin(cfg, &url)
 }
 
 fn allow(user: &str, via: &str, token: &str, scope: &str) -> Response {
@@ -121,20 +171,6 @@ mod tests {
             .collect()
     }
 
-    fn config() -> Config {
-        Config {
-            listen: "127.0.0.1:7000".parse().unwrap(),
-            db: "tessera.db".into(),
-            rp_id: "nikhilpaleti.com".into(),
-            origin: "https://tessera.nikhilpaleti.com".parse().unwrap(),
-            cookie_domain: Some("nikhilpaleti.com".into()),
-            admin_listen: "127.0.0.1:7002".parse().unwrap(),
-            admin_origin: "https://admin.nikhilpaleti.com".parse().unwrap(),
-            admin_login: None,
-            user_name: "owner".into(),
-        }
-    }
-
     #[test]
     fn login_url_carries_the_original_page() {
         let h = headers(&[
@@ -143,7 +179,7 @@ mod tests {
             ("x-forwarded-uri", "/notes?id=7"),
         ]);
         assert_eq!(
-            login_url(&config(), &h).as_str(),
+            login_url(&Config::for_tests(), &h).as_str(),
             "https://tessera.nikhilpaleti.com/login?next=https%3A%2F%2Fslate.nikhilpaleti.com%2Fnotes%3Fid%3D7"
         );
     }
@@ -155,7 +191,7 @@ mod tests {
             ("x-forwarded-host", "evil.example"),
         ]);
         assert_eq!(
-            login_url(&config(), &h).as_str(),
+            login_url(&Config::for_tests(), &h).as_str(),
             "https://tessera.nikhilpaleti.com/login"
         );
     }

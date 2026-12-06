@@ -1,0 +1,208 @@
+//! `/oauth/token`: trade a code (with its PKCE verifier) or a refresh token for
+//! a one-hour access token. Refresh tokens rotate on every use.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::{Form, Json};
+use serde::Deserialize;
+use serde_json::json;
+use sqlx::SqlitePool;
+
+use super::resource_origin;
+use crate::crypto::{b64url, hash_token, now, random_token};
+use crate::error::AppError;
+use crate::web::SharedState;
+
+const ACCESS_SECS: i64 = 3600;
+/// A connection unused for this long has to be approved again.
+const IDLE_SECS: i64 = 90 * 24 * 3600;
+pub const ACCESS_PREFIX: &str = "tsa_";
+const REFRESH_PREFIX: &str = "tso_";
+
+#[derive(Deserialize)]
+pub struct TokenRequest {
+    grant_type: String,
+    client_id: String,
+    code: Option<String>,
+    redirect_uri: Option<String>,
+    code_verifier: Option<String>,
+    refresh_token: Option<String>,
+    resource: Option<String>,
+}
+
+/// Errors in the shape RFC 6749 asks for: `{"error": "invalid_grant"}`.
+pub enum TokenError {
+    Grant(&'static str),
+    Internal(AppError),
+}
+
+impl From<sqlx::Error> for TokenError {
+    fn from(e: sqlx::Error) -> Self {
+        TokenError::Internal(e.into())
+    }
+}
+
+impl IntoResponse for TokenError {
+    fn into_response(self) -> Response {
+        match self {
+            TokenError::Grant(error) => {
+                (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response()
+            }
+            TokenError::Internal(e) => e.into_response(),
+        }
+    }
+}
+
+pub async fn token(
+    State(st): State<SharedState>,
+    Form(req): Form<TokenRequest>,
+) -> Result<Response, TokenError> {
+    match req.grant_type.as_str() {
+        "authorization_code" => from_code(&st, &req).await,
+        "refresh_token" => from_refresh(&st.db, &req).await,
+        _ => Err(TokenError::Grant("unsupported_grant_type")),
+    }
+}
+
+async fn from_code(st: &SharedState, req: &TokenRequest) -> Result<Response, TokenError> {
+    let (Some(code), Some(verifier)) = (&req.code, &req.code_verifier) else {
+        return Err(TokenError::Grant("invalid_request"));
+    };
+    // Single use: the code is gone whatever happens next.
+    let row: Option<(String, String, String, String, i64)> = sqlx::query_as(
+        "DELETE FROM oauth_code WHERE code_hash = ?
+         RETURNING client_id, redirect_uri, code_challenge, resource, expires_at",
+    )
+    .bind(hash_token(code))
+    .fetch_optional(&st.db)
+    .await?;
+    let Some((client_id, redirect_uri, challenge, resource, expires_at)) = row else {
+        return Err(TokenError::Grant("invalid_grant"));
+    };
+    let resource_ok = req
+        .resource
+        .as_deref()
+        .is_none_or(|r| resource_origin(&st.cfg, r).as_deref() == Some(resource.as_str()));
+    if now() >= expires_at
+        || client_id != req.client_id
+        || req.redirect_uri.as_deref() != Some(redirect_uri.as_str())
+        || !pkce_matches(verifier, &challenge)
+        || !resource_ok
+    {
+        return Err(TokenError::Grant("invalid_grant"));
+    }
+
+    let (access, refresh) = (new_token(ACCESS_PREFIX), new_token(REFRESH_PREFIX));
+    let t = now();
+    sqlx::query(
+        "INSERT INTO oauth_grant
+         (client_id, resource, access_hash, access_expires_at, refresh_hash, created_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&client_id)
+    .bind(&resource)
+    .bind(hash_token(&access))
+    .bind(t + ACCESS_SECS)
+    .bind(hash_token(&refresh))
+    .bind(t)
+    .bind(t)
+    .execute(&st.db)
+    .await?;
+    Ok(issued(&access, &refresh))
+}
+
+async fn from_refresh(db: &SqlitePool, req: &TokenRequest) -> Result<Response, TokenError> {
+    let Some(old) = &req.refresh_token else {
+        return Err(TokenError::Grant("invalid_request"));
+    };
+    let (access, refresh) = (new_token(ACCESS_PREFIX), new_token(REFRESH_PREFIX));
+    let t = now();
+    // Rotate in one statement: the old refresh token stops working as the new one is issued.
+    let rotated = sqlx::query(
+        "UPDATE oauth_grant
+         SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, last_used_at = ?
+         WHERE refresh_hash = ? AND client_id = ? AND last_used_at > ?",
+    )
+    .bind(hash_token(&access))
+    .bind(t + ACCESS_SECS)
+    .bind(hash_token(&refresh))
+    .bind(t)
+    .bind(hash_token(old))
+    .bind(&req.client_id)
+    .bind(t - IDLE_SECS)
+    .execute(db)
+    .await?;
+    if rotated.rows_affected() != 1 {
+        return Err(TokenError::Grant("invalid_grant"));
+    }
+    Ok(issued(&access, &refresh))
+}
+
+fn issued(access: &str, refresh: &str) -> Response {
+    Json(json!({
+        "access_token": access,
+        "token_type": "Bearer",
+        "expires_in": ACCESS_SECS,
+        "refresh_token": refresh,
+    }))
+    .into_response()
+}
+
+fn new_token(prefix: &str) -> String {
+    format!("{prefix}{}", random_token())
+}
+
+/// PKCE S256: the challenge is base64url(SHA-256(verifier)).
+fn pkce_matches(verifier: &str, challenge: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    let well_formed = (43..=128).contains(&verifier.len())
+        && verifier
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._~".contains(c));
+    well_formed && b64url(&Sha256::digest(verifier.as_bytes())) == challenge
+}
+
+/// The grant's client name, if `secret` is a live access token for `resource`.
+pub async fn check_access(
+    db: &SqlitePool,
+    secret: &str,
+    resource: &str,
+) -> Result<Option<String>, AppError> {
+    if !secret.starts_with(ACCESS_PREFIX) {
+        return Ok(None);
+    }
+    let name = sqlx::query_scalar(
+        "SELECT c.name FROM oauth_grant g JOIN oauth_client c ON c.client_id = g.client_id
+         WHERE g.access_hash = ? AND g.resource = ? AND g.access_expires_at > ?",
+    )
+    .bind(hash_token(secret))
+    .bind(resource)
+    .bind(now())
+    .fetch_optional(db)
+    .await?;
+    Ok(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pkce_rfc7636_example() {
+        // Appendix B of RFC 7636.
+        let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+        assert!(pkce_matches(
+            verifier,
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        ));
+        assert!(!pkce_matches(
+            verifier,
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cX"
+        ));
+        assert!(!pkce_matches(
+            "short",
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        ));
+    }
+}

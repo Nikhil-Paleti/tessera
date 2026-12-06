@@ -3,7 +3,9 @@
 //! dynamic client registration (RFC 7591), PKCE S256 only, and tokens bound
 //! to one MCP server (RFC 8707 `resource`).
 
+mod authorize;
 mod register;
+mod token;
 
 use axum::Json;
 use axum::extract::State;
@@ -15,7 +17,9 @@ use crate::config::Config;
 use crate::error::AppError;
 use crate::web::SharedState;
 
+pub use authorize::{decide as authorize_decide, page as authorize_page};
 pub use register::register;
+pub use token::{check_access, token};
 
 /// `GET /.well-known/oauth-authorization-server` on the tessera host.
 pub async fn server_metadata(State(st): State<SharedState>) -> Json<Value> {
@@ -67,23 +71,9 @@ pub fn resource_origin(cfg: &Config, resource: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn config() -> Config {
-        Config {
-            listen: "127.0.0.1:7000".parse().unwrap(),
-            db: "tessera.db".into(),
-            rp_id: "nikhilpaleti.com".into(),
-            origin: "https://tessera.nikhilpaleti.com".parse().unwrap(),
-            cookie_domain: Some("nikhilpaleti.com".into()),
-            admin_listen: "127.0.0.1:7002".parse().unwrap(),
-            admin_origin: "https://admin.nikhilpaleti.com".parse().unwrap(),
-            admin_login: None,
-            user_name: "owner".into(),
-        }
-    }
-
     #[test]
     fn resources_are_our_origins() {
-        let cfg = config();
+        let cfg = Config::for_tests();
         assert_eq!(
             resource_origin(&cfg, "https://mcp.nikhilpaleti.com/mcp").as_deref(),
             Some("https://mcp.nikhilpaleti.com")

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Allow access? · tessera</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="stylesheet" href="/static/tessera.css">
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="/static/logo.svg" alt="">
+    <h1>Allow access?</h1>
+    <p><strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you.</p>
+    <p class="muted">You'll be sent back to {{redirect_host}}.</p>
+    <form method="post" action="/oauth/authorize">
+      {{fields}}
+      <button type="submit" name="decision" value="allow">Allow</button>
+      <button class="secondary" type="submit" name="decision" value="deny">Deny</button>
+    </form>
+  </main>
+</body>
+</html>

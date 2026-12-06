@@ -25,6 +25,31 @@ cargo run -- serve
 | `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
 | `TESSERA_USER_NAME` | `owner` | your name |
 
+## MCP servers (Claude connectors)
+
+tessera is the OAuth server for MCP clients: discovery, client registration, PKCE,
+and tokens bound to one MCP server. Each MCP host sends its OAuth metadata path to
+tessera and checks every other request with `/verify/mcp`:
+
+```
+mcp.nikhilpaleti.com {
+	handle /.well-known/oauth-protected-resource* {
+		reverse_proxy 127.0.0.1:7000
+	}
+	handle {
+		forward_auth 127.0.0.1:7000 {
+			uri /verify/mcp
+			copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
+		}
+		reverse_proxy 127.0.0.1:8100
+	}
+}
+```
+
+Add `https://mcp.nikhilpaleti.com/mcp` as a connector in Claude; it will send you to
+tessera to sign in with your passkey and allow it. Approved apps are listed, and can be
+disconnected, on the admin site.
+
 ## Admin site
 
 Passkeys are only ever added on the admin site. Caddy serves it on the Tailscale IP only,
