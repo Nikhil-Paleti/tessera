@@ -99,13 +99,14 @@ fn allow(user: &str, via: &str, token: &str, scope: &str) -> Response {
     (StatusCode::OK, headers).into_response()
 }
 
+/// The token from `Authorization: Bearer …` (the scheme is case-insensitive).
 fn bearer(headers: &HeaderMap) -> Option<&str> {
-    headers
+    let (scheme, token) = headers
         .get(header::AUTHORIZATION)?
         .to_str()
         .ok()?
-        .strip_prefix("Bearer ")
-        .map(str::trim)
+        .split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
 }
 
 /// The app's host name, without a port.
@@ -119,7 +120,11 @@ fn app_host(headers: &HeaderMap) -> String {
 }
 
 /// The app request's method. Unknown counts as a write, so `read` tokens fail safe.
+/// So does a WebSocket upgrade: it is a GET, but the socket can carry writes.
 fn app_method(headers: &HeaderMap) -> Method {
+    if headers.contains_key(header::UPGRADE) {
+        return Method::POST;
+    }
     headers
         .get("x-forwarded-method")
         .and_then(|v| Method::from_bytes(v.as_bytes()).ok())
@@ -158,6 +163,30 @@ fn original_url(headers: &HeaderMap) -> Option<Url> {
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
+
+    #[test]
+    fn upgrades_count_as_writes() {
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-method", HeaderValue::from_static("GET"));
+        assert_eq!(app_method(&h), Method::GET);
+        h.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+        assert_eq!(app_method(&h), Method::POST);
+    }
+
+    #[test]
+    fn bearer_scheme_is_case_insensitive() {
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("bearer tsr_x"),
+        );
+        assert_eq!(bearer(&h), Some("tsr_x"));
+        h.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Basic tsr_x"),
+        );
+        assert_eq!(bearer(&h), None);
+    }
 
     fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
         pairs

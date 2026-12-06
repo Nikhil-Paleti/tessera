@@ -90,6 +90,9 @@ pub async fn record_passkey_use(
 }
 
 /// Best effort: an audit write failing must not break a login.
+/// Older audit rows are dropped, so failed sign-ins can't fill the disk.
+const AUDIT_ROWS: i64 = 10_000;
+
 pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Option<&str>) {
     let res = sqlx::query("INSERT INTO audit (at, event, detail, ip) VALUES (?, ?, ?, ?)")
         .bind(now())
@@ -98,6 +101,15 @@ pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Optio
         .bind(ip)
         .execute(db)
         .await;
+    let res = match res {
+        Ok(_) => {
+            sqlx::query("DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - ?")
+                .bind(AUDIT_ROWS)
+                .execute(db)
+                .await
+        }
+        Err(e) => Err(e),
+    };
     if let Err(e) = res {
         tracing::warn!("audit write failed: {e}");
     }

@@ -40,7 +40,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/sessions/{id}", delete(end_session))
         .merge(web::static_routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_admin));
-    web::harden(app.with_state(state))
+    let hsts = state.cfg.secure_cookies();
+    web::harden(app.with_state(state), hsts)
 }
 
 async fn require_admin(

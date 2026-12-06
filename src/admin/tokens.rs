@@ -34,8 +34,11 @@ pub async fn create(
 ) -> Result<Json<Value>, AppError> {
     let name = req.name.trim();
     let app = req.app.trim().to_ascii_lowercase();
-    if name.is_empty() || name.chars().count() > 64 {
-        return Err(AppError::BadRequest("name must be 1 to 64 characters"));
+    // The name goes into a response header, which can't hold control characters.
+    if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+        return Err(AppError::BadRequest(
+            "name must be 1 to 64 characters, without control characters",
+        ));
     }
     if !tokens::valid_app(&app) {
         return Err(AppError::BadRequest(

@@ -61,7 +61,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/oauth/token", post(oauth::token))
         .merge(static_routes());
 
-    harden(app.with_state(state))
+    let hsts = state.cfg.secure_cookies();
+    harden(app.with_state(state), hsts)
 }
 
 /// Files shared by the login and admin sites.
@@ -75,8 +76,16 @@ pub fn static_routes() -> Router<SharedState> {
         .route("/static/logo.svg", get(logo))
 }
 
-/// Security headers on every response.
-pub fn harden(router: Router) -> Router {
+/// Security headers on every response, and HSTS when served over https.
+pub fn harden(router: Router, hsts: bool) -> Router {
+    let router = if hsts {
+        router.layer(header_layer(
+            header::STRICT_TRANSPORT_SECURITY,
+            "max-age=63072000; includeSubDomains",
+        ))
+    } else {
+        router
+    };
     router
         .layer(header_layer(
             header::CONTENT_SECURITY_POLICY,

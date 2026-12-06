@@ -132,6 +132,11 @@ impl Config {
 
     /// Refuse settings that would quietly weaken the admin site or the cookies.
     pub fn check(&self) -> anyhow::Result<()> {
+        // Apps get it as X-Tessera-User; empty would let a client's own header through.
+        anyhow::ensure!(
+            !self.user_name.trim().is_empty() && !self.user_name.chars().any(char::is_control),
+            "TESSERA_USER_NAME must be a plain, non-empty name"
+        );
         if self.dev {
             anyhow::ensure!(
                 self.rp_id == "localhost",
