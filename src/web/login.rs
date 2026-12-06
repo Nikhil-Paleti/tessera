@@ -12,7 +12,7 @@ use webauthn_rs::prelude::PublicKeyCredential;
 use super::{SharedState, client_ip, safe_next, user_agent};
 use crate::db;
 use crate::error::AppError;
-use crate::session;
+use crate::{pending, session};
 
 #[derive(Deserialize)]
 pub struct PageQuery {
@@ -32,7 +32,11 @@ pub async fn page(
 }
 
 /// Step 1: a challenge for any of the registered passkeys.
-pub async fn start(State(st): State<SharedState>) -> Result<Response, AppError> {
+pub async fn start(
+    State(st): State<SharedState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
     let passkeys: Vec<_> = db::list_passkeys(&st.db)
         .await?
         .into_iter()
@@ -45,7 +49,8 @@ pub async fn start(State(st): State<SharedState>) -> Result<Response, AppError> 
         .webauthn
         .start_passkey_authentication(&passkeys)
         .map_err(|e| AppError::Internal(format!("start authentication: {e}")))?;
-    let id = st.logins.insert(state)?;
+    let client = pending::client_key(&client_ip(&headers, peer));
+    let id = st.logins.insert(&client, state);
     Ok(Json(json!({ "id": id, "options": options })).into_response())
 }
 

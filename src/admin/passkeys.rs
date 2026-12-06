@@ -50,10 +50,14 @@ pub async fn start(
             Some(existing),
         )
         .map_err(|e| AppError::Internal(format!("start registration: {e}")))?;
-    let id = st.enrollments.insert(Enrolling {
-        registration,
-        name: name.to_owned(),
-    })?;
+    // Only the admin gets here, so one shared quota is fine.
+    let id = st.enrollments.insert(
+        "admin",
+        Enrolling {
+            registration,
+            name: name.to_owned(),
+        },
+    );
     Ok(Json(json!({ "id": id, "options": options })))
 }
 

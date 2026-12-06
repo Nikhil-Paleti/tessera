@@ -43,9 +43,3 @@ impl From<serde_json::Error> for AppError {
         AppError::Internal(format!("json: {e}"))
     }
 }
-
-impl From<crate::pending::Full> for AppError {
-    fn from(_: crate::pending::Full) -> Self {
-        AppError::Busy
-    }
-}
