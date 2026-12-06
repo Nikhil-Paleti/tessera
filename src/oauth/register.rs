@@ -5,8 +5,10 @@
 use std::net::SocketAddr;
 
 use axum::Json;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use webauthn_rs::prelude::Url;
@@ -32,13 +34,22 @@ pub async fn register(
     State(st): State<SharedState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-    Json(req): Json<Registration>,
-) -> Result<(StatusCode, Json<Value>), AppError> {
+    req: Result<Json<Registration>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), RegisterError> {
+    let Ok(Json(req)) = req else {
+        return Err(RegisterError::rejected(
+            StatusCode::BAD_REQUEST,
+            "invalid_client_metadata",
+            "expected JSON with redirect_uris",
+        ));
+    };
     if req.redirect_uris.is_empty()
         || req.redirect_uris.len() > MAX_REDIRECTS
         || !req.redirect_uris.iter().all(|u| valid_redirect(&st.cfg, u))
     {
-        return Err(AppError::BadRequest(
+        return Err(RegisterError::rejected(
+            StatusCode::BAD_REQUEST,
+            "invalid_redirect_uri",
             "redirect_uris must be loopback or an allowed callback",
         ));
     }
@@ -51,7 +62,11 @@ pub async fn register(
             .fetch_one(&st.db)
             .await?;
     if recent >= PER_IP_PER_HOUR {
-        return Err(AppError::Busy);
+        return Err(RegisterError::rejected(
+            StatusCode::TOO_MANY_REQUESTS,
+            "temporarily_unavailable",
+            "too many registrations from this address, try again in an hour",
+        ));
     }
     make_room(&st, t).await?;
 
@@ -62,7 +77,7 @@ pub async fn register(
     )
     .bind(&client_id)
     .bind(&name)
-    .bind(serde_json::to_string(&req.redirect_uris)?)
+    .bind(serde_json::to_string(&req.redirect_uris).map_err(AppError::from)?)
     .bind(t)
     .bind(&ip)
     .execute(&st.db)
@@ -83,7 +98,7 @@ pub async fn register(
 
 /// Keep the table under its cap: drop abandoned clients, and if it is still full,
 /// the oldest client that has no connection. Only refuse if every client is in use.
-async fn make_room(st: &SharedState, t: i64) -> Result<(), AppError> {
+async fn make_room(st: &SharedState, t: i64) -> Result<(), RegisterError> {
     sqlx::query(
         "DELETE FROM oauth_client WHERE created_at < ?
          AND client_id NOT IN (SELECT client_id FROM oauth_grant)",
@@ -107,9 +122,49 @@ async fn make_room(st: &SharedState, t: i64) -> Result<(), AppError> {
     .await?
     .rows_affected();
     if freed == 0 {
-        return Err(AppError::Busy);
+        return Err(RegisterError::rejected(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "temporarily_unavailable",
+            "too many apps are connected",
+        ));
     }
     Ok(())
+}
+
+/// Errors in the shape RFC 7591 §3.2.2 asks for.
+pub enum RegisterError {
+    Rejected(StatusCode, Value),
+    Internal(AppError),
+}
+
+impl RegisterError {
+    fn rejected(status: StatusCode, error: &str, description: &str) -> Self {
+        RegisterError::Rejected(
+            status,
+            json!({ "error": error, "error_description": description }),
+        )
+    }
+}
+
+impl From<AppError> for RegisterError {
+    fn from(e: AppError) -> Self {
+        RegisterError::Internal(e)
+    }
+}
+
+impl From<sqlx::Error> for RegisterError {
+    fn from(e: sqlx::Error) -> Self {
+        RegisterError::Internal(e.into())
+    }
+}
+
+impl IntoResponse for RegisterError {
+    fn into_response(self) -> Response {
+        match self {
+            RegisterError::Rejected(status, body) => (status, Json(body)).into_response(),
+            RegisterError::Internal(e) => e.into_response(),
+        }
+    }
 }
 
 /// Loopback (for local tools), or one of the allowed callbacks exactly.

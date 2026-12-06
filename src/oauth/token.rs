@@ -4,6 +4,7 @@
 
 use std::net::SocketAddr;
 
+use axum::extract::rejection::FormRejection;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -64,8 +65,12 @@ pub async fn token(
     State(st): State<SharedState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-    Form(req): Form<TokenRequest>,
+    form: Result<Form<TokenRequest>, FormRejection>,
 ) -> Result<Response, TokenError> {
+    // A missing field or wrong content type is still answered in RFC 6749 form.
+    let Ok(Form(req)) = form else {
+        return Err(TokenError::Grant("invalid_request"));
+    };
     match req.grant_type.as_str() {
         "authorization_code" => from_code(&st, &req).await,
         "refresh_token" => from_refresh(&st.db, &req, &client_ip(&headers, peer)).await,

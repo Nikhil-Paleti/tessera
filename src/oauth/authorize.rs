@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::net::SocketAddr;
 
 use axum::Form;
+use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -51,9 +52,12 @@ struct Checked {
 
 pub async fn page(
     State(st): State<SharedState>,
-    Query(params): Query<Params>,
+    params: Result<Query<Params>, QueryRejection>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let Ok(Query(params)) = params else {
+        return Err(AppError::BadRequest("missing or invalid OAuth parameters"));
+    };
     let checked = match check(&st, &params).await? {
         Ok(c) => c,
         Err(rejected) => return Ok(rejected),
@@ -99,8 +103,11 @@ pub async fn decide(
     State(st): State<SharedState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-    Form(form): Form<Decision>,
+    form: Result<Form<Decision>, FormRejection>,
 ) -> Result<Response, AppError> {
+    let Ok(Form(form)) = form else {
+        return Err(AppError::BadRequest("missing or invalid OAuth parameters"));
+    };
     let ours = st.cfg.origin.origin().ascii_serialization();
     if headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) != Some(ours.as_str()) {
         return Err(AppError::Forbidden("cross-site request"));

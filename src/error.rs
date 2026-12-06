@@ -9,7 +9,6 @@ pub enum AppError {
     BadRequest(&'static str),
     Unauthorized(&'static str),
     Forbidden(&'static str),
-    Busy,
     Internal(String),
 }
 
@@ -19,10 +18,6 @@ impl IntoResponse for AppError {
             AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             AppError::Unauthorized(m) => (StatusCode::UNAUTHORIZED, m),
             AppError::Forbidden(m) => (StatusCode::FORBIDDEN, m),
-            AppError::Busy => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "busy, try again in a minute",
-            ),
             AppError::Internal(detail) => {
                 tracing::error!("internal error: {detail}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
