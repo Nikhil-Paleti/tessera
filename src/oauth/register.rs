@@ -179,6 +179,26 @@ pub fn valid_redirect(cfg: &Config, uri: &str) -> bool {
         && (loopback || cfg.oauth_redirects.iter().any(|allowed| allowed == uri))
 }
 
+/// Does `used` match the registered redirect? Exactly, except that a loopback
+/// redirect may use any port (RFC 8252 §7.3): local tools pick a free one each run.
+pub fn redirect_matches(registered: &str, used: &str) -> bool {
+    if registered == used {
+        return true;
+    }
+    let (Ok(mut reg), Ok(mut used)) = (Url::parse(registered), Url::parse(used)) else {
+        return false;
+    };
+    let loopback = |u: &Url| {
+        u.scheme() == "http" && matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    };
+    if !loopback(&reg) || !loopback(&used) {
+        return false;
+    }
+    let _ = reg.set_port(None);
+    let _ = used.set_port(None);
+    reg == used
+}
+
 /// The name shown on the consent page and the admin site: no control or
 /// direction-changing characters, at most 64 characters, never empty.
 fn clean_name(name: Option<&str>) -> String {
@@ -226,6 +246,30 @@ mod tests {
         assert!(!valid_redirect(&cfg, "https://localhost/cb"));
         assert!(!valid_redirect(&cfg, "javascript:alert(1)"));
         assert!(!valid_redirect(&cfg, "not a url"));
+    }
+
+    #[test]
+    fn loopback_redirects_may_change_port() {
+        assert!(redirect_matches(
+            "http://127.0.0.1:5000/cb",
+            "http://127.0.0.1:61234/cb"
+        ));
+        assert!(redirect_matches(
+            "http://localhost/cb",
+            "http://localhost:8080/cb"
+        ));
+        assert!(!redirect_matches(
+            "http://127.0.0.1:5000/cb",
+            "http://127.0.0.1:5000/other"
+        ));
+        assert!(!redirect_matches(
+            "http://localhost:5000/cb",
+            "http://127.0.0.1:5000/cb"
+        ));
+        assert!(!redirect_matches(
+            "https://claude.ai/api/mcp/auth_callback",
+            "https://claude.ai:8443/api/mcp/auth_callback"
+        ));
     }
 
     #[test]

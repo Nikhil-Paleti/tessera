@@ -13,7 +13,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use webauthn_rs::prelude::Url;
 
-use super::register::valid_redirect;
+use super::register::{redirect_matches, valid_redirect};
 use super::{default_resource, issuer, resource_origin};
 use crate::config::Config;
 use crate::crypto::{hash_token, now, random_token};
@@ -177,7 +177,10 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>
     let uris: Vec<String> = serde_json::from_str(&uris)?;
     let redirect = match Url::parse(&p.redirect_uri) {
         // Checked again here: the allowed list may have changed since registration.
-        Ok(url) if uris.contains(&p.redirect_uri) && valid_redirect(&st.cfg, &p.redirect_uri) => {
+        Ok(url)
+            if uris.iter().any(|u| redirect_matches(u, &p.redirect_uri))
+                && valid_redirect(&st.cfg, &p.redirect_uri) =>
+        {
             url
         }
         _ => {
