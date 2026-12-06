@@ -43,7 +43,7 @@ admin.nikhilpaleti.com {
 (tessera) {
 	forward_auth 127.0.0.1:7000 {
 		uri /verify
-		copy_headers X-Tessera-User X-Tessera-Via
+		copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
 	}
 }
 
@@ -55,6 +55,15 @@ slate.nikhilpaleti.com {
 
 Signed in: the request goes through with `X-Tessera-User` set. Signed out: browsers are
 sent to the login page and come back afterwards; API clients get `401`.
+
+Agents (n8n, scripts) send a token made on the admin site:
+
+```
+Authorization: Bearer tsr_…
+```
+
+A token works for one app only (its host name), is `read` (GET/HEAD/OPTIONS) or
+`read-write`, and stops working the moment it is revoked.
 
 ## Tests
 

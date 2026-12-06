@@ -54,12 +54,17 @@ function setStatus(msg, isError = false) {
   el.classList.toggle("error", isError);
 }
 
+function requirePasskeys() {
+  if (!window.PublicKeyCredential) throw new Error("This browser doesn't support passkeys.");
+}
+
 function explain(err) {
   if (err && err.name === "NotAllowedError") return "Cancelled or timed out. Try again.";
   return err && err.message ? err.message : String(err);
 }
 
 async function login() {
+  requirePasskeys();
   const next = new URLSearchParams(location.search).get("next");
   setStatus("Waiting for your passkey…");
   const { id, options } = await postJSON("/login/start", {});
@@ -77,10 +82,6 @@ function wire(buttonId, action) {
   if (!button) return;
   button.closest("form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!window.PublicKeyCredential) {
-      setStatus("This browser doesn't support passkeys.", true);
-      return;
-    }
     button.disabled = true;
     try {
       await action();

@@ -90,7 +90,7 @@ p { margin: 0.5rem 0; }
 form { position: relative; display: grid; gap: 0.75rem; margin-top: 1.5rem; text-align: left; }
 label { font-size: 13px; color: var(--muted); padding-left: 0.25rem; }
 
-input {
+input, select {
   font: inherit;
   padding: 0.7rem 1rem;
   border: 1px solid var(--glass-edge);
@@ -100,7 +100,7 @@ input {
   outline: none;
   transition: box-shadow 0.2s;
 }
-input:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
+input:focus, select:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
 
 button {
   font: inherit;
@@ -142,3 +142,8 @@ td:last-child { text-align: right; }
 button.small { padding: 0.35rem 0.9rem; font-size: 14px; }
 form.inline { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
 form.inline input { flex: 1; }
+form.inline.wrap { flex-wrap: wrap; }
+form.inline.wrap input { min-width: 14rem; }
+.secret { position: relative; margin-top: 0.75rem; padding: 0.75rem 1rem; border-radius: 14px; background: var(--field); border: 1px solid var(--glass-edge); }
+.secret p { margin: 0 0 0.5rem; font-size: 14px; color: var(--muted); }
+.secret code { display: block; margin-bottom: 0.5rem; font: 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }

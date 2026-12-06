@@ -73,10 +73,27 @@ async function refresh() {
     ),
     "Nobody is signed in.",
   );
+  fill(
+    "tokens",
+    data.tokens.map((t) =>
+      row([
+        t.name,
+        t.app,
+        t.scope === "read" ? "Read only" : "Read and write",
+        t.expires_at ? when(t.expires_at) : "never",
+        when(t.last_used_at),
+        actionButton("Revoke", `Revoke "${t.name}"? It stops working immediately.`, () =>
+          send("DELETE", `/api/tokens/${t.id}`),
+        ),
+      ]),
+    ),
+    "No tokens.",
+  );
   fill("audit", data.audit.map((a) => row([when(a.at), a.event, a.detail, a.ip])), "Nothing yet.");
 }
 
 async function addPasskey() {
+  requirePasskeys();
   const input = document.getElementById("name");
   setStatus("Waiting for your device…");
   const { id, options } = await postJSON("/api/passkeys/start", { name: input.value });
@@ -92,7 +109,26 @@ async function addPasskey() {
   await refresh();
 }
 
+async function createToken() {
+  const days = document.getElementById("token-expiry").value;
+  const { token } = await postJSON("/api/tokens", {
+    name: document.getElementById("token-name").value,
+    app: document.getElementById("token-app").value,
+    scope: document.getElementById("token-scope").value,
+    expires_in_days: days ? Number(days) : null,
+  });
+  document.getElementById("new-token-value").textContent = token;
+  document.getElementById("new-token").hidden = false;
+  document.getElementById("token-name").value = "";
+  setStatus("");
+  await refresh();
+}
+
 wire("add", addPasskey);
+wire("token-create", createToken);
+document.getElementById("new-token-copy").addEventListener("click", () =>
+  navigator.clipboard.writeText(document.getElementById("new-token-value").textContent),
+);
 document.getElementById("end-all").addEventListener("click", async () => {
   if (!confirm("Sign out every browser, including this phone and laptop?")) return;
   try {

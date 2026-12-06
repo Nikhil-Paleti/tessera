@@ -5,6 +5,7 @@ mod db;
 mod error;
 mod pending;
 mod session;
+mod tokens;
 mod web;
 
 use std::net::SocketAddr;

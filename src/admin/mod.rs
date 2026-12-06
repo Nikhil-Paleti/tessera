@@ -5,6 +5,7 @@
 
 mod identity;
 mod passkeys;
+mod tokens;
 
 pub use passkeys::Enrolling;
 
@@ -32,6 +33,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/passkeys/start", post(passkeys::start))
         .route("/api/passkeys/finish", post(passkeys::finish))
         .route("/api/passkeys/{id}", delete(passkeys::remove))
+        .route("/api/tokens", post(tokens::create))
+        .route("/api/tokens/{id}", delete(tokens::revoke))
         .route("/api/sessions", delete(end_all_sessions))
         .route("/api/sessions/{id}", delete(end_session))
         .merge(web::static_routes())
@@ -99,6 +102,17 @@ struct SessionRow {
 }
 
 #[derive(Serialize, sqlx::FromRow)]
+struct TokenRow {
+    id: i64,
+    name: String,
+    app: String,
+    scope: String,
+    created_at: i64,
+    expires_at: Option<i64>,
+    last_used_at: Option<i64>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
 struct AuditRow {
     at: i64,
     event: String,
@@ -111,6 +125,7 @@ struct Overview {
     me: String,
     passkeys: Vec<PasskeyRow>,
     sessions: Vec<SessionRow>,
+    tokens: Vec<TokenRow>,
     audit: Vec<AuditRow>,
 }
 
@@ -130,6 +145,11 @@ async fn overview(
     .bind(now())
     .fetch_all(&st.db)
     .await?;
+    let tokens = sqlx::query_as(
+        "SELECT id, name, app, scope, created_at, expires_at, last_used_at FROM token ORDER BY app, name",
+    )
+    .fetch_all(&st.db)
+    .await?;
     let audit = sqlx::query_as("SELECT at, event, detail, ip FROM audit ORDER BY id DESC LIMIT 50")
         .fetch_all(&st.db)
         .await?;
@@ -137,6 +157,7 @@ async fn overview(
         me,
         passkeys,
         sessions,
+        tokens,
         audit,
     }))
 }
