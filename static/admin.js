@@ -2,21 +2,68 @@
 
 // Admin page. Uses helpers from tessera.js. Data is only ever written as text, never as HTML.
 
-const when = (secs) => (secs ? new Date(secs * 1000).toLocaleString() : "never");
+const $ = (id) => document.getElementById(id);
+const relFmt = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
-function row(cells) {
-  const tr = document.createElement("tr");
-  for (const cell of cells) {
-    const td = document.createElement("td");
-    if (cell instanceof Node) td.append(cell);
-    else td.textContent = cell ?? "";
-    tr.append(td);
+// "Dec 6", or "Dec 6, 2025" outside this year.
+function date(secs) {
+  const d = new Date(secs * 1000);
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year });
+}
+
+// "5 minutes ago", "yesterday", "in 3 months".
+function ago(secs) {
+  const diff = secs - Date.now() / 1000;
+  const units = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
+  for (const [unit, size] of units) {
+    if (Math.abs(diff) >= size) return relFmt.format(Math.round(diff / size), unit);
   }
-  return tr;
+  return "just now";
+}
+
+// "Chrome on Windows" from a user-agent string.
+function device(ua) {
+  if (!ua) return "Unknown browser";
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${browser} on ${os}` : browser;
+}
+
+const EVENTS = {
+  login: "Signed in",
+  login_failed: "Sign-in failed",
+  logout: "Signed out",
+  signed_out: "Signed out",
+  passkey_added: "Passkey added",
+  passkey_removed: "Passkey removed",
+  token_created: "Token made",
+  token_revoked: "Token revoked",
+  connection_allowed: "App connected",
+  connection_revoked: "App disconnected",
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// A card row: title (with an optional pill), grey line under it, action on the right.
+function row(title, sub, action, pill) {
+  const t = el("div", "t", title);
+  if (pill) t.append(el("span", "pill", pill));
+  const text = el("div", "grow");
+  text.append(t, el("div", "s", sub));
+  const node = el("div", "row");
+  node.append(text);
+  if (action) node.append(action);
+  return node;
 }
 
 function fill(id, rows, empty) {
-  document.getElementById(id).replaceChildren(...(rows.length ? rows : [row([empty])]));
+  $(id).replaceChildren(...(rows.length || !empty ? rows : [el("div", "empty", empty)]));
 }
 
 async function send(method, url) {
@@ -25,93 +72,92 @@ async function send(method, url) {
   return res.status === 204 ? null : res.json();
 }
 
-// A small button that asks first, runs `action`, then reloads the tables.
-function actionButton(label, question, action) {
-  const button = document.createElement("button");
+// A quiet button that asks first, runs `action`, then reloads.
+function quiet(label, question, action) {
+  const button = el("button", "ghost", label);
   button.type = "button";
-  button.className = "secondary small";
-  button.textContent = label;
-  button.addEventListener("click", async () => {
-    if (!confirm(question)) return;
-    try {
-      await action();
-      await refresh();
-    } catch (err) {
-      setStatus(explain(err), true);
-    }
-  });
+  button.addEventListener("click", () => confirmThen(question, action));
   return button;
+}
+
+async function confirmThen(question, action) {
+  if (!confirm(question)) return;
+  try {
+    await action();
+    await refresh();
+  } catch (err) {
+    setStatus(explain(err), true);
+  }
 }
 
 async function refresh() {
   const data = await send("GET", "/api/overview");
-  document.getElementById("me").textContent = data.me;
-  fill(
-    "passkeys",
-    data.passkeys.map((p) =>
-      row([
-        p.name,
-        when(p.created_at),
-        when(p.last_used_at),
-        actionButton("Remove", `Remove "${p.name}"? Browsers signed in with it are signed out.`, () =>
-          send("DELETE", `/api/passkeys/${p.id}`),
-        ),
-      ]),
-    ),
-    "No passkeys yet. Add one below.",
-  );
-  fill(
-    "sessions",
-    data.sessions.map((s) =>
-      row([
-        s.passkey,
-        when(s.created_at),
-        when(s.last_seen_at),
-        s.user_agent,
-        actionButton("Sign out", "Sign this browser out?", () => send("DELETE", `/api/sessions/${s.id}`)),
-      ]),
-    ),
-    "Nobody is signed in.",
-  );
-  fill(
-    "tokens",
-    data.tokens.map((t) =>
-      row([
-        t.name,
-        t.app,
-        t.scope === "read" ? "Read only" : "Read and write",
-        t.expires_at ? when(t.expires_at) : "never",
-        when(t.last_used_at),
-        actionButton("Revoke", `Revoke "${t.name}"? It stops working immediately.`, () =>
-          send("DELETE", `/api/tokens/${t.id}`),
-        ),
-      ]),
-    ),
-    "No tokens.",
-  );
-  fill(
-    "connections",
-    data.connections.map((c) =>
-      row([
-        c.client,
-        c.resource,
-        when(c.created_at),
-        when(c.last_used_at),
-        actionButton("Disconnect", `Disconnect "${c.client}" from ${c.resource}?`, () =>
-          send("DELETE", `/api/connections/${c.id}`),
-        ),
-      ]),
-    ),
-    "None yet.",
-  );
-  fill("audit", data.audit.map((a) => row([when(a.at), a.event, a.detail, a.ip])), "Nothing yet.");
+  $("me").title = `Signed in as ${data.me}`;
+
+  fill("passkeys", data.passkeys.map((p) =>
+    row(
+      p.name,
+      `Added ${date(p.created_at)} · ${p.last_used_at ? `used ${ago(p.last_used_at)}` : "never used"}`,
+      quiet("Remove", `Remove "${p.name}"? Browsers signed in with it are signed out.`, () => send("DELETE", `/api/passkeys/${p.id}`)),
+    )));
+
+  fill("sessions", data.sessions.map((s) =>
+    row(
+      device(s.user_agent),
+      `${s.passkey} · active ${ago(s.last_seen_at)}`,
+      quiet("Sign out", `Sign out ${device(s.user_agent)}?`, () => send("DELETE", `/api/sessions/${s.id}`)),
+      s.id === data.this ? "This browser" : null,
+    )), "No browsers are signed in.");
+
+  fill("tokens", data.tokens.map((t) =>
+    row(
+      t.name,
+      `${t.app} · ${t.scope === "read" ? "read only" : "read & write"} · ${t.expires_at ? `expires ${date(t.expires_at)}` : "never expires"} · ${t.last_used_at ? `used ${ago(t.last_used_at)}` : "not used yet"}`,
+      quiet("Revoke", `Revoke "${t.name}"? It stops working immediately.`, () => send("DELETE", `/api/tokens/${t.id}`)),
+    )));
+  $("token-prompt-text").textContent = data.tokens.length ? "Make another for a different agent or app." : "No tokens yet.";
+
+  fill("connections", data.connections.map((c) =>
+    row(
+      c.client,
+      `${c.resource.replace(/^https?:\/\//, "")} · allowed ${date(c.created_at)} · used ${ago(c.last_used_at)}`,
+      quiet("Disconnect", `Disconnect "${c.client}" from ${c.resource}?`, () => send("DELETE", `/api/connections/${c.id}`)),
+    )), "Nothing connected yet.");
+
+  fill("audit", data.audit.map((a) => {
+    const name = EVENTS[a.event] ?? a.event;
+    const node = el("div", "act");
+    const when = el("span", "", ago(a.at));
+    when.title = `${new Date(a.at * 1000).toLocaleString()} · ${a.ip ?? "unknown IP"}`;
+    node.append(el("span", "", a.detail ? `${name}: ${a.detail}` : name), when);
+    return node;
+  }), "Nothing yet.");
 }
+
+// Show `form` in place of `prompt`, or put the prompt back.
+function toggle(prompt, form, open) {
+  $(prompt).hidden = open;
+  $(form).hidden = !open;
+  if (open) $(form).querySelector("input").focus();
+}
+
+// Segmented control: one pressed button per group.
+function segmented(id) {
+  const group = $(id);
+  for (const button of group.querySelectorAll("button")) {
+    button.addEventListener("click", () => {
+      for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === button));
+    });
+  }
+  return () => group.querySelector('[aria-pressed="true"]').dataset.value;
+}
+const tokenScope = segmented("token-scope");
+const tokenExpiry = segmented("token-expiry");
 
 async function addPasskey() {
   requirePasskeys();
-  const input = document.getElementById("name");
   setStatus("Waiting for your device…");
-  const { id, options } = await postJSON("/api/passkeys/start", { name: input.value });
+  const { id, options } = await postJSON("/api/passkeys/start", { name: $("name").value });
   const pk = options.publicKey;
   pk.challenge = b64url.decode(pk.challenge);
   pk.user.id = b64url.decode(pk.user.id);
@@ -119,38 +165,42 @@ async function addPasskey() {
   const cred = await navigator.credentials.create({ publicKey: pk });
   setStatus("Saving…");
   await postJSON("/api/passkeys/finish", { id, credential: credentialToJSON(cred) });
-  input.value = "";
+  $("name").value = "";
+  toggle("passkey-prompt", "passkey-form", false);
   setStatus("Passkey added.");
   await refresh();
 }
 
 async function createToken() {
-  const days = document.getElementById("token-expiry").value;
+  const days = tokenExpiry();
   const { token } = await postJSON("/api/tokens", {
-    name: document.getElementById("token-name").value,
-    app: document.getElementById("token-app").value,
-    scope: document.getElementById("token-scope").value,
+    name: $("token-name").value,
+    app: $("token-app").value,
+    scope: tokenScope(),
     expires_in_days: days ? Number(days) : null,
   });
-  document.getElementById("new-token-value").textContent = token;
-  document.getElementById("new-token").hidden = false;
-  document.getElementById("token-name").value = "";
+  $("token-form").reset();
+  toggle("token-prompt", "token-form", false);
+  $("new-token-value").textContent = token;
+  $("new-token-copy").textContent = "Copy";
+  $("new-token").hidden = false;
   setStatus("");
   await refresh();
 }
 
+$("passkey-open").addEventListener("click", () => toggle("passkey-prompt", "passkey-form", true));
+$("passkey-cancel").addEventListener("click", () => toggle("passkey-prompt", "passkey-form", false));
+$("token-open").addEventListener("click", () => {
+  $("new-token").hidden = true;
+  toggle("token-prompt", "token-form", true);
+});
+$("token-cancel").addEventListener("click", () => toggle("token-prompt", "token-form", false));
+$("new-token-copy").addEventListener("click", async (event) => {
+  await navigator.clipboard.writeText($("new-token-value").textContent);
+  event.target.textContent = "Copied";
+});
+$("end-all").addEventListener("click", () =>
+  confirmThen("Sign out every browser, this one too?", () => send("DELETE", "/api/sessions")));
 wire("add", addPasskey);
 wire("token-create", createToken);
-document.getElementById("new-token-copy").addEventListener("click", () =>
-  navigator.clipboard.writeText(document.getElementById("new-token-value").textContent),
-);
-document.getElementById("end-all").addEventListener("click", async () => {
-  if (!confirm("Sign out every browser, including this phone and laptop?")) return;
-  try {
-    await send("DELETE", "/api/sessions");
-    await refresh();
-  } catch (err) {
-    setStatus(explain(err), true);
-  }
-});
 refresh().catch((err) => setStatus(explain(err), true));

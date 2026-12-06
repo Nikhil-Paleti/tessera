@@ -5,83 +5,100 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin · tessera</title>
   <link rel="icon" href="/static/logo.svg">
-  <link rel="stylesheet" href="/static/tessera.css">
+  <link rel="preload" href="/static/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/admin.css">
   <script src="/static/tessera.js" defer></script>
   <script src="/static/admin.js" defer></script>
 </head>
 <body>
-  <main class="card wide">
-    <img class="logo" src="/static/logo.svg" alt="">
-    <h1>tessera admin</h1>
-    <p class="muted">Signed in via Tailscale as <strong id="me">…</strong></p>
+  <header class="top">
+    <div class="wrap bar">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
+      <div class="who" id="me"><span class="dot" aria-hidden="true"></span>On your tailnet</div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <h1>Admin</h1>
+    <p class="lead">Who can get in, and how.</p>
     <p id="status" role="status"></p>
 
-    <section>
-      <h2>Passkeys</h2>
-      <table>
-        <thead><tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr></thead>
-        <tbody id="passkeys"></tbody>
-      </table>
-      <form class="inline">
-        <input id="name" maxlength="64" placeholder="Name, e.g. iPhone" aria-label="Passkey name" required>
-        <button id="add" type="submit">Add passkey</button>
-      </form>
-    </section>
-
-    <section>
-      <h2>Signed-in browsers</h2>
-      <table>
-        <thead><tr><th>Passkey</th><th>Since</th><th>Last seen</th><th>Browser</th><th></th></tr></thead>
-        <tbody id="sessions"></tbody>
-      </table>
-      <form class="inline">
-        <button id="end-all" class="secondary" type="button">Sign out everywhere</button>
-      </form>
-    </section>
-
-    <section>
-      <h2>Agent tokens</h2>
-      <table>
-        <thead><tr><th>Name</th><th>App</th><th>Access</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
-        <tbody id="tokens"></tbody>
-      </table>
-      <form class="inline wrap">
-        <input id="token-name" maxlength="64" placeholder="Name, e.g. n8n morning summary" aria-label="Token name" required>
-        <input id="token-app" placeholder="App host, e.g. slate.nikhilpaleti.com" aria-label="App host" required>
-        <select id="token-scope" aria-label="Access">
-          <option value="read">Read only</option>
-          <option value="read-write">Read and write</option>
-        </select>
-        <select id="token-expiry" aria-label="Expires">
-          <option value="90">90 days</option>
-          <option value="30">30 days</option>
-          <option value="365">1 year</option>
-          <option value="">Never</option>
-        </select>
-        <button id="token-create" type="submit">Make token</button>
-      </form>
-      <div id="new-token" class="secret" hidden>
-        <p>Copy this now. It won't be shown again.</p>
-        <code id="new-token-value"></code>
-        <button id="new-token-copy" class="secondary small" type="button">Copy</button>
+    <section class="sec">
+      <div><h2>Passkeys</h2><p class="note">Devices that can sign you in. Adding one asks that device to make it.</p></div>
+      <div class="card">
+        <div class="list" id="passkeys"></div>
+        <div class="row" id="passkey-prompt">
+          <div class="grow s">Add an iPhone, Mac or another device.</div>
+          <button class="btn outline" id="passkey-open" type="button">Add passkey</button>
+        </div>
+        <form class="row" id="passkey-form" hidden>
+          <input id="name" maxlength="64" placeholder="Name it, e.g. iPhone" aria-label="Passkey name" required>
+          <button class="ghost" id="passkey-cancel" type="button">Cancel</button>
+          <button class="btn" id="add" type="submit">Add</button>
+        </form>
       </div>
     </section>
 
-    <section>
-      <h2>Connected apps</h2>
-      <p class="muted">MCP clients (like Claude) you allowed through OAuth.</p>
-      <table>
-        <thead><tr><th>App</th><th>Server</th><th>Allowed</th><th>Last used</th><th></th></tr></thead>
-        <tbody id="connections"></tbody>
-      </table>
+    <section class="sec">
+      <div><h2>Signed-in browsers</h2><p class="note">Each stays signed in 30 days after its last visit, 90 at most.</p></div>
+      <div class="card"><div class="list" id="sessions"></div></div>
     </section>
 
-    <section>
-      <h2>Activity</h2>
-      <table>
-        <thead><tr><th>When</th><th>Event</th><th>Detail</th><th>IP</th></tr></thead>
-        <tbody id="audit"></tbody>
-      </table>
+    <section class="sec">
+      <div><h2>Agent tokens</h2><p class="note">For n8n and scripts. Each token works for one app only.</p></div>
+      <div class="card">
+        <div class="list" id="tokens"></div>
+        <div class="row" id="token-prompt">
+          <div class="grow s" id="token-prompt-text">No tokens yet.</div>
+          <button class="btn" id="token-open" type="button">New token</button>
+        </div>
+        <form id="token-form" hidden>
+          <div class="field"><label class="l" for="token-name">Name</label><input id="token-name" maxlength="64" placeholder="e.g. n8n morning summary" required></div>
+          <div class="field"><label class="l" for="token-app">App</label><input id="token-app" placeholder="e.g. slate.nikhilpaleti.com" required></div>
+          <div class="field"><span class="l" id="access-label">Access</span>
+            <div class="seg" id="token-scope" role="group" aria-labelledby="access-label">
+              <button type="button" data-value="read" aria-pressed="true">Read only</button>
+              <button type="button" data-value="read-write" aria-pressed="false">Read &amp; write</button>
+            </div>
+          </div>
+          <div class="field"><span class="l" id="expires-label">Expires</span>
+            <div class="seg" id="token-expiry" role="group" aria-labelledby="expires-label">
+              <button type="button" data-value="30" aria-pressed="false">30 days</button>
+              <button type="button" data-value="90" aria-pressed="true">90 days</button>
+              <button type="button" data-value="365" aria-pressed="false">1 year</button>
+              <button type="button" data-value="" aria-pressed="false">Never</button>
+            </div>
+          </div>
+          <div class="foot">
+            <button class="btn outline" id="token-cancel" type="button">Cancel</button>
+            <button class="btn" id="token-create" type="submit">Make token</button>
+          </div>
+        </form>
+        <div class="row secret" id="new-token" hidden>
+          <div class="grow"><div class="t">Copy it now. It won't be shown again.</div><code id="new-token-value"></code></div>
+          <button class="ghost" id="new-token-copy" type="button">Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div><h2>Connected apps</h2><p class="note">MCP clients, like Claude, that you allowed.</p></div>
+      <div class="card"><div class="list" id="connections"></div></div>
+    </section>
+
+    <section class="sec">
+      <div><h2>Activity</h2><p class="note">Recent sign-ins and changes.</p></div>
+      <div class="card"><div class="list" id="audit"></div></div>
+    </section>
+
+    <section class="sec">
+      <div><h2>Danger zone</h2><p class="note">Signs out every browser, this one too. Passkeys and tokens stay.</p></div>
+      <div class="card danger">
+        <div class="row">
+          <div class="grow"><div class="t">Sign out everywhere</div><div class="s">You'll need a passkey to get back in.</div></div>
+          <button class="btn red" id="end-all" type="button">Sign out all</button>
+        </div>
+      </div>
     </section>
   </main>
 </body>

@@ -21,7 +21,7 @@ use serde::Serialize;
 use webauthn_rs::prelude::Url;
 
 use crate::crypto::now;
-use crate::db;
+use crate::{db, session};
 use crate::error::AppError;
 use crate::web::{self, SharedState, client_ip};
 use identity::Admin;
@@ -133,6 +133,8 @@ struct AuditRow {
 #[derive(Serialize)]
 struct Overview {
     me: String,
+    /// The session id of the browser looking at this page, to label it.
+    this: Option<String>,
     passkeys: Vec<PasskeyRow>,
     sessions: Vec<SessionRow>,
     tokens: Vec<TokenRow>,
@@ -143,6 +145,7 @@ struct Overview {
 async fn overview(
     State(st): State<SharedState>,
     Extension(Admin(me)): Extension<Admin>,
+    headers: HeaderMap,
 ) -> Result<Json<Overview>, AppError> {
     let passkeys =
         sqlx::query_as("SELECT id, name, created_at, last_used_at FROM passkey ORDER BY id")
@@ -173,6 +176,7 @@ async fn overview(
         .await?;
     Ok(Json(Overview {
         me,
+        this: session::cookie_id(&headers),
         passkeys,
         sessions,
         tokens,

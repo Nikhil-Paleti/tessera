@@ -113,6 +113,11 @@ fn cookie(cfg: &Config, value: &str, max_age: i64) -> String {
     c
 }
 
+/// The stored id of the session this request's cookie names, if any. Not checked against the DB.
+pub fn cookie_id(headers: &HeaderMap) -> Option<String> {
+    cookie_value(headers).map(|v| hash_token(&v))
+}
+
 fn cookie_value(headers: &HeaderMap) -> Option<String> {
     headers
         .get_all(COOKIE)
