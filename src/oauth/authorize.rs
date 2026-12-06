@@ -195,8 +195,21 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>
         }
     };
 
-    let pkce_ok = p.code_challenge_method == "S256" && p.code_challenge.len() == 43;
-    if p.response_type != "code" || !pkce_ok {
+    if p.response_type != "code" {
+        return Ok(Err(back_to_client(
+            &st.cfg,
+            redirect,
+            p,
+            &[("error", "unsupported_response_type")],
+        )));
+    }
+    // S256 of a verifier is 43 base64url characters.
+    let pkce_ok = p.code_challenge_method == "S256"
+        && p.code_challenge.len() == 43
+        && p.code_challenge
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !pkce_ok {
         return Ok(Err(back_to_client(
             &st.cfg,
             redirect,
