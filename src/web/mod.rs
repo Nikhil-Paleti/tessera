@@ -16,6 +16,7 @@ use webauthn_rs::prelude::{PasskeyAuthentication, Url, Webauthn};
 use crate::config::Config;
 use crate::db;
 use crate::error::AppError;
+use crate::oauth;
 use crate::pending::Pending;
 use crate::session;
 
@@ -39,6 +40,19 @@ pub fn router(state: SharedState) -> Router {
         .route("/whoami", get(whoami))
         .route("/verify", get(verify::verify))
         .route("/healthz", get(|| async { "ok" }))
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(oauth::server_metadata),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(oauth::resource_metadata),
+        )
+        .route(
+            "/.well-known/oauth-protected-resource/{*path}",
+            get(oauth::resource_metadata),
+        )
+        .route("/oauth/register", post(oauth::register))
         .merge(static_routes());
 
     harden(app.with_state(state))
