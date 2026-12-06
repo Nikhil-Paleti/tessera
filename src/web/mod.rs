@@ -1,0 +1,205 @@
+mod enroll;
+mod login;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{ConnectInfo, State};
+use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use sqlx::SqlitePool;
+use tower_http::set_header::SetResponseHeaderLayer;
+use webauthn_rs::prelude::{PasskeyAuthentication, Uuid, Webauthn};
+
+use crate::config::Config;
+use crate::db;
+use crate::error::AppError;
+use crate::pending::Pending;
+use crate::session;
+
+/// tessera has exactly one user, so every passkey belongs to this fixed WebAuthn user id.
+pub const USER_ID: Uuid = Uuid::from_u128(0x7e55_e2a0_51ec_4f00_9a00_0000_0000_0001);
+
+pub struct AppState {
+    pub cfg: Config,
+    pub db: SqlitePool,
+    pub webauthn: Webauthn,
+    pub logins: Pending<PasskeyAuthentication>,
+    pub enrollments: Pending<enroll::Enrolling>,
+}
+
+pub type SharedState = Arc<AppState>;
+
+pub fn router(state: SharedState) -> Router {
+    let mut app = Router::new()
+        .route("/", get(index))
+        .route("/login", get(login::page))
+        .route("/login/start", post(login::start))
+        .route("/login/finish", post(login::finish))
+        .route("/logout", post(logout))
+        .route("/whoami", get(whoami))
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/static/tessera.js", get(js))
+        .route("/static/tessera.css", get(css));
+
+    if state.cfg.enroll_enabled() {
+        app = app
+            .route("/enroll", get(enroll::page))
+            .route("/enroll/start", post(enroll::start))
+            .route("/enroll/finish", post(enroll::finish));
+    }
+
+    app.with_state(state)
+        .layer(header_layer(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        ))
+        .layer(header_layer(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
+        .layer(header_layer(header::X_FRAME_OPTIONS, "DENY"))
+        .layer(header_layer(header::REFERRER_POLICY, "no-referrer"))
+        .layer(header_layer(header::CACHE_CONTROL, "no-store"))
+}
+
+fn header_layer(name: HeaderName, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
+    SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value))
+}
+
+async fn index(State(st): State<SharedState>, headers: HeaderMap) -> Result<Response, AppError> {
+    let Some(s) = session::current(&st.db, &headers).await? else {
+        return Ok(Redirect::to("/login").into_response());
+    };
+    Ok(Html(
+        include_str!("../../static/home.html")
+            .replace("{{passkey}}", &escape_html(&s.passkey_name)),
+    )
+    .into_response())
+}
+
+async fn whoami(State(st): State<SharedState>, headers: HeaderMap) -> Result<Response, AppError> {
+    match session::current(&st.db, &headers).await? {
+        Some(s) => Ok(axum::Json(serde_json::json!({
+            "signed_in": true,
+            "passkey": s.passkey_name,
+            "expires_at": s.expires_at,
+        }))
+        .into_response()),
+        None => Err(AppError::Unauthorized("not signed in")),
+    }
+}
+
+async fn logout(
+    State(st): State<SharedState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    if let Some(s) = session::current(&st.db, &headers).await? {
+        session::delete(&st.db, &s.id_hash).await?;
+        db::audit(
+            &st.db,
+            "logout",
+            Some(&s.passkey_name),
+            Some(&client_ip(&headers, peer)),
+        )
+        .await;
+    }
+    Ok((
+        [(header::SET_COOKIE, session::clear_cookie(&st.cfg))],
+        Redirect::to("/login"),
+    )
+        .into_response())
+}
+
+async fn js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../../static/tessera.js"),
+    )
+}
+
+async fn css() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("../../static/tessera.css"),
+    )
+}
+
+/// Client IP for the audit log. Behind Caddy (a loopback peer) use the last
+/// `X-Forwarded-For` entry, which Caddy sets; otherwise the socket peer.
+pub fn client_ip(headers: &HeaderMap, peer: SocketAddr) -> String {
+    if peer.ip().is_loopback()
+        && let Some(ip) = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit(',').next())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    {
+        return ip.to_owned();
+    }
+    peer.ip().to_string()
+}
+
+pub fn user_agent(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+}
+
+/// Only same-site relative paths for now. PR 2 widens this to `https://*.nikhilpaleti.com`.
+pub fn safe_next(next: Option<&str>) -> String {
+    match next {
+        Some(n)
+            if n.starts_with('/')
+                && !n.starts_with("//")
+                && !n.starts_with("/\\")
+                && !n.chars().any(char::is_control) =>
+        {
+            n.to_owned()
+        }
+        _ => "/".to_owned(),
+    }
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn next_allows_local_paths_only() {
+        assert_eq!(safe_next(Some("/notes?x=1")), "/notes?x=1");
+        assert_eq!(safe_next(None), "/");
+        assert_eq!(safe_next(Some("https://evil.example")), "/");
+        assert_eq!(safe_next(Some("//evil.example")), "/");
+        assert_eq!(safe_next(Some("/\\evil.example")), "/");
+        assert_eq!(safe_next(Some("/a\nb")), "/");
+    }
+
+    #[test]
+    fn escapes_html() {
+        assert_eq!(
+            escape_html("<b a=\"1\">&'"),
+            "&lt;b a=&quot;1&quot;&gt;&amp;&#39;"
+        );
+    }
+
+    #[test]
+    fn client_ip_trusts_forwarded_only_from_loopback() {
+        let mut h = HeaderMap::new();
+        h.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("1.2.3.4, 5.6.7.8"),
+        );
+        assert_eq!(client_ip(&h, "127.0.0.1:9".parse().unwrap()), "5.6.7.8");
+        assert_eq!(client_ip(&h, "10.0.0.1:9".parse().unwrap()), "10.0.0.1");
+    }
+}

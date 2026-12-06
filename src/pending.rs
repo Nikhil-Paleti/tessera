@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::crypto::random_token;
 
-const TTL: Duration = Duration::from_secs(5 * 60);
+const TTL: Duration = Duration::from_mins(5);
 const MAX_ENTRIES: usize = 256;
 
 /// The store is at its cap. The caller answers "busy, try again".
@@ -21,7 +21,9 @@ pub struct Pending<T> {
 
 impl<T> Pending<T> {
     pub fn new() -> Self {
-        Self { entries: Mutex::new(HashMap::new()) }
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Store `value` and return a random id for the client to send back.

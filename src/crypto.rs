@@ -24,10 +24,11 @@ pub fn b64url(bytes: &[u8]) -> String {
 
 /// Current time in unix seconds.
 pub fn now() -> i64 {
-    SystemTime::now()
+    let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock before 1970")
-        .as_secs() as i64
+        .as_secs();
+    i64::try_from(secs).expect("time fits in i64")
 }
 
 #[cfg(test)]
@@ -40,7 +41,10 @@ mod tests {
         let b = random_token();
         assert_ne!(a, b);
         assert_eq!(a.len(), 43);
-        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        assert!(
+            a.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        );
     }
 
     #[test]
