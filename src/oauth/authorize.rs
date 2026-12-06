@@ -20,7 +20,7 @@ use crate::crypto::{hash_token, now, random_token};
 use crate::db;
 use crate::error::AppError;
 use crate::session;
-use crate::web::{SharedState, client_ip, escape_html, render};
+use crate::web::{SharedState, client_ip, escape_html, render, same_origin};
 
 const CODE_SECS: i64 = 60;
 
@@ -97,7 +97,13 @@ pub async fn page(
         "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' {}",
         checked.redirect.origin().ascii_serialization()
     );
-    Ok(([(header::CONTENT_SECURITY_POLICY, csp)], Html(page)).into_response())
+    // With `no-referrer`, browsers send `Origin: null` on the form post; `same-origin`
+    // keeps the real Origin for our own check and still sends nothing to the client.
+    let headers = [
+        (header::CONTENT_SECURITY_POLICY, csp),
+        (header::REFERRER_POLICY, "same-origin".to_owned()),
+    ];
+    Ok((headers, Html(page)).into_response())
 }
 
 pub async fn decide(
@@ -109,8 +115,7 @@ pub async fn decide(
     let Ok(Form(form)) = form else {
         return Err(AppError::BadRequest("missing or invalid OAuth parameters"));
     };
-    let ours = st.cfg.origin.origin().ascii_serialization();
-    if headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) != Some(ours.as_str()) {
+    if !same_origin(&st.cfg.origin, &headers) {
         return Err(AppError::Forbidden("cross-site request"));
     }
     if session::current(&st.db, &headers).await?.is_none() {
