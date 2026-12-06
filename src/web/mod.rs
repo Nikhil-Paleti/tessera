@@ -43,9 +43,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/whoami", get(whoami))
         .route("/verify", get(verify::verify))
         .route("/healthz", get(|| async { "ok" }))
-        .route("/static/tessera.js", get(js))
-        .route("/static/tessera.css", get(css))
-        .route("/static/logo.svg", get(logo));
+        .merge(static_routes());
 
     if state.cfg.enroll_enabled() {
         app = app
@@ -54,7 +52,21 @@ pub fn router(state: SharedState) -> Router {
             .route("/enroll/finish", post(enroll::finish));
     }
 
-    app.with_state(state)
+    harden(app.with_state(state))
+}
+
+/// Files shared by the login and admin sites.
+pub fn static_routes() -> Router<SharedState> {
+    Router::new()
+        .route("/static/tessera.js", get(js))
+        .route("/static/admin.js", get(admin_js))
+        .route("/static/tessera.css", get(css))
+        .route("/static/logo.svg", get(logo))
+}
+
+/// Security headers on every response.
+pub fn harden(router: Router) -> Router {
+    router
         .layer(header_layer(
             header::CONTENT_SECURITY_POLICY,
             "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
@@ -128,6 +140,13 @@ async fn logo() -> impl IntoResponse {
     )
 }
 
+async fn admin_js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../../static/admin.js"),
+    )
+}
+
 async fn css() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
@@ -191,6 +210,9 @@ mod tests {
             rp_id: "nikhilpaleti.com".into(),
             origin: origin.parse().unwrap(),
             cookie_domain: cookie_domain.map(Into::into),
+            admin_listen: "127.0.0.1:7002".parse().unwrap(),
+            admin_origin: "http://localhost:7002".parse().unwrap(),
+            admin_login: None,
             user_name: "owner".into(),
         }
     }

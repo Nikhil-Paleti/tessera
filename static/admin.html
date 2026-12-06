@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · tessera</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="stylesheet" href="/static/tessera.css">
+  <script src="/static/tessera.js" defer></script>
+  <script src="/static/admin.js" defer></script>
+</head>
+<body>
+  <main class="card wide">
+    <img class="logo" src="/static/logo.svg" alt="">
+    <h1>tessera admin</h1>
+    <p class="muted">Signed in via Tailscale as <strong id="me">…</strong></p>
+    <p id="status" role="status"></p>
+
+    <section>
+      <h2>Passkeys</h2>
+      <table>
+        <thead><tr><th>Name</th><th>Added</th><th>Last used</th></tr></thead>
+        <tbody id="passkeys"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Signed-in browsers</h2>
+      <table>
+        <thead><tr><th>Passkey</th><th>Since</th><th>Last seen</th><th>Browser</th></tr></thead>
+        <tbody id="sessions"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Activity</h2>
+      <table>
+        <thead><tr><th>When</th><th>Event</th><th>Detail</th><th>IP</th></tr></thead>
+        <tbody id="audit"></tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

@@ -129,3 +129,16 @@ button.secondary {
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
+
+/* Admin page */
+.card.wide { width: min(880px, 94vw); text-align: left; }
+.card.wide > .logo, .card.wide > h1, .card.wide > .muted { display: block; text-align: center; margin-inline: auto; }
+section { position: relative; margin-top: 2rem; }
+h2 { font-size: 20px; font-weight: 600; margin: 0 0 0.5rem; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; padding: 0.4rem 0.5rem; }
+td { padding: 0.55rem 0.5rem; border-top: 1px solid var(--glass-edge); vertical-align: middle; overflow-wrap: anywhere; }
+td:last-child { text-align: right; }
+button.small { padding: 0.35rem 0.9rem; font-size: 14px; }
+form.inline { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+form.inline input { flex: 1; }

@@ -83,6 +83,9 @@ mod tests {
             rp_id: "nikhilpaleti.com".into(),
             origin: "https://tessera.nikhilpaleti.com".parse().unwrap(),
             cookie_domain: Some("nikhilpaleti.com".into()),
+            admin_listen: "127.0.0.1:7002".parse().unwrap(),
+            admin_origin: "https://admin.nikhilpaleti.com".parse().unwrap(),
+            admin_login: None,
             user_name: "owner".into(),
         }
     }

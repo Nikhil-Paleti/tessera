@@ -59,6 +59,29 @@ pub struct Config {
     #[arg(long, env = "TESSERA_COOKIE_DOMAIN", global = true)]
     pub cookie_domain: Option<String>,
 
+    /// Address of the admin site. Caddy serves it on the Tailscale IP only.
+    #[arg(
+        long,
+        env = "TESSERA_ADMIN_LISTEN",
+        default_value = "127.0.0.1:7002",
+        global = true
+    )]
+    pub admin_listen: SocketAddr,
+
+    /// Public origin of the admin site, e.g. `https://admin.nikhilpaleti.com`.
+    #[arg(
+        long,
+        env = "TESSERA_ADMIN_ORIGIN",
+        default_value = "http://localhost:7002",
+        global = true
+    )]
+    pub admin_origin: Url,
+
+    /// The Tailscale login allowed into the admin site (the `LoginName` from `tailscale whois`).
+    /// Unset: only this machine, and only in dev.
+    #[arg(long, env = "TESSERA_ADMIN_LOGIN", global = true)]
+    pub admin_login: Option<String>,
+
     /// Account name shown in the passkey picker.
     #[arg(
         long,

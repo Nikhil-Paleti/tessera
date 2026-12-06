@@ -1,3 +1,4 @@
+mod admin;
 mod config;
 mod crypto;
 mod db;
@@ -13,7 +14,7 @@ use anyhow::{Context, bail};
 use clap::Parser;
 use sqlx::SqlitePool;
 use tracing_subscriber::EnvFilter;
-use webauthn_rs::prelude::WebauthnBuilder;
+use webauthn_rs::prelude::{Url, WebauthnBuilder};
 
 use config::{Cli, Command, Config};
 
@@ -43,6 +44,7 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     let webauthn = WebauthnBuilder::new(&cfg.rp_id, &cfg.origin)
         .context("TESSERA_ORIGIN must be on TESSERA_RP_ID or one of its subdomains")?
         .rp_name("tessera")
+        .append_allowed_origin(&cfg.admin_origin)
         .build()?;
 
     if cfg.enroll_enabled() {
@@ -58,17 +60,35 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         logins: pending::Pending::new(),
         enrollments: pending::Pending::new(),
     });
-    let app = web::router(state).into_make_service_with_connect_info::<SocketAddr>();
+    if cfg.admin_login.is_none() && !cfg.is_dev() {
+        tracing::warn!("TESSERA_ADMIN_LOGIN is not set: the admin site will refuse everyone");
+    }
 
-    let listener = tokio::net::TcpListener::bind(cfg.listen)
+    tokio::try_join!(
+        run("login", cfg.listen, &cfg.origin, web::router(state.clone())),
+        run(
+            "admin",
+            cfg.admin_listen,
+            &cfg.admin_origin,
+            admin::router(state)
+        ),
+    )?;
+    Ok(())
+}
+
+async fn run(name: &str, addr: SocketAddr, origin: &Url, app: axum::Router) -> anyhow::Result<()> {
+    let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .with_context(|| format!("binding {}", cfg.listen))?;
-    tracing::info!("listening on http://{} (origin {})", cfg.listen, cfg.origin);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+        .with_context(|| format!("binding {name} site to {addr}"))?;
+    tracing::info!("{name} site on http://{addr} (origin {origin})");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
     Ok(())
 }
 
