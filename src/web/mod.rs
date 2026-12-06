@@ -217,6 +217,29 @@ pub fn safe_next(cfg: &Config, next: Option<&str>) -> String {
     }
 }
 
+/// Fill `{{key}}` placeholders in one pass, so a value can never be mistaken for
+/// another placeholder. Values are inserted as given: escape them first.
+pub fn render(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let key = &after[..end];
+        match values.iter().find(|(k, _)| *k == key) {
+            Some((_, v)) => out.push_str(v),
+            None => out.push_str(&rest[start..start + 2 + end + 2]),
+        }
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -270,6 +293,12 @@ mod tests {
             escape_html("<b a=\"1\">&'"),
             "&lt;b a=&quot;1&quot;&gt;&amp;&#39;"
         );
+    }
+
+    #[test]
+    fn render_is_one_pass() {
+        let page = render("{{a}} and {{b}} {{c}}", &[("a", "{{b}}"), ("b", "x")]);
+        assert_eq!(page, "{{b}} and x {{c}}");
     }
 
     #[test]

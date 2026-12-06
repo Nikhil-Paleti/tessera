@@ -12,12 +12,13 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use webauthn_rs::prelude::Url;
 
+use super::register::valid_redirect;
 use super::{issuer, resource_origin};
 use crate::crypto::{hash_token, now, random_token};
 use crate::db;
 use crate::error::AppError;
 use crate::session;
-use crate::web::{SharedState, client_ip, escape_html};
+use crate::web::{SharedState, client_ip, escape_html, render};
 
 const CODE_SECS: i64 = 60;
 
@@ -73,14 +74,18 @@ pub async fn page(
             escape_html(value)
         );
     }
-    let page = include_str!("../../static/consent.html")
-        .replace("{{client}}", &escape_html(&checked.client_name))
-        .replace("{{resource}}", &escape_html(&checked.resource))
-        .replace(
-            "{{redirect_host}}",
-            &escape_html(checked.redirect.host_str().unwrap_or("")),
-        )
-        .replace("{{fields}}", &hidden);
+    let page = render(
+        include_str!("../../static/consent.html"),
+        &[
+            ("client", &escape_html(&checked.client_name)),
+            ("resource", &escape_html(&checked.resource)),
+            (
+                "redirect_host",
+                &escape_html(checked.redirect.host_str().unwrap_or("")),
+            ),
+            ("fields", &hidden),
+        ],
+    );
     // The form's answer redirects to the client, so `form-action` must allow its origin.
     let csp = format!(
         "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' {}",
@@ -161,7 +166,10 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>
     };
     let uris: Vec<String> = serde_json::from_str(&uris)?;
     let redirect = match Url::parse(&p.redirect_uri) {
-        Ok(url) if uris.contains(&p.redirect_uri) => url,
+        // Checked again here: the allowed list may have changed since registration.
+        Ok(url) if uris.contains(&p.redirect_uri) && valid_redirect(&st.cfg, &p.redirect_uri) => {
+            url
+        }
         _ => {
             return Err(AppError::BadRequest(
                 "redirect_uri is not registered for this client",

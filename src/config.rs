@@ -90,6 +90,17 @@ pub struct Config {
     )]
     pub admin_proxy_key: Option<String>,
 
+    /// The only `https` redirect URIs OAuth clients may register (loopback is always
+    /// allowed). Others could pose as Claude on the consent page and collect codes.
+    #[arg(
+        long,
+        env = "TESSERA_OAUTH_REDIRECTS",
+        value_delimiter = ',',
+        default_value = "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback",
+        global = true
+    )]
+    pub oauth_redirects: Vec<String>,
+
     /// Local development: passkeys on `localhost`, and this machine is the admin.
     #[arg(long, env = "TESSERA_DEV", global = true)]
     pub dev: bool,
@@ -179,6 +190,7 @@ impl Config {
             admin_origin: "https://admin.nikhilpaleti.com".parse().unwrap(),
             admin_login: Some("owner@example.com".into()),
             admin_proxy_key: Some("k".repeat(32)),
+            oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
             dev: false,
             user_name: "owner".into(),
         }
