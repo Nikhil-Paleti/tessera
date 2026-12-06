@@ -23,7 +23,10 @@ use crate::session;
 pub struct AppState {
     pub cfg: Config,
     pub db: SqlitePool,
+    /// Passkey ceremonies on the login site.
     pub webauthn: Webauthn,
+    /// Passkey ceremonies on the admin site (adding passkeys, confirming changes).
+    pub admin_webauthn: Webauthn,
     pub logins: Pending<PasskeyAuthentication>,
     pub enrollments: Pending<crate::admin::Enrolling>,
     pub admin_checks: Pending<PasskeyAuthentication>,
@@ -118,6 +121,10 @@ async fn logout(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    // Another site (or a sibling subdomain) mustn't be able to sign the owner out.
+    if !same_origin(&st.cfg.origin, &headers) {
+        return Err(AppError::Forbidden("cross-site request"));
+    }
     if let Some(s) = session::current(&st.db, &headers).await? {
         session::delete(&st.db, &s.id_hash).await?;
         db::audit(
@@ -215,6 +222,14 @@ pub fn safe_next(cfg: &Config, next: Option<&str>) -> String {
     }
 }
 
+/// Did a form post come from a page on `origin`? `Origin` says so, or, when a referrer
+/// policy made it `null`, `Sec-Fetch-Site`, which pages can't set.
+pub fn same_origin(origin: &Url, headers: &HeaderMap) -> bool {
+    let get = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    get(header::ORIGIN) == Some(origin.origin().ascii_serialization().as_str())
+        || get(HeaderName::from_static("sec-fetch-site")) == Some("same-origin")
+}
+
 /// Fill `{{key}}` placeholders in one pass, so a value can never be mistaken for
 /// another placeholder. Values are inserted as given: escape them first.
 pub fn render(template: &str, values: &[(&str, &str)]) -> String {
@@ -291,6 +306,28 @@ mod tests {
             escape_html("<b a=\"1\">&'"),
             "&lt;b a=&quot;1&quot;&gt;&amp;&#39;"
         );
+    }
+
+    #[test]
+    fn form_posts_must_come_from_our_origin() {
+        let origin: Url = "https://tessera.nikhilpaleti.com".parse().unwrap();
+        let with = |name: &'static str, value: &'static str| {
+            let mut h = HeaderMap::new();
+            h.insert(name, HeaderValue::from_static(value));
+            h
+        };
+        assert!(same_origin(
+            &origin,
+            &with("origin", "https://tessera.nikhilpaleti.com")
+        ));
+        assert!(same_origin(&origin, &with("sec-fetch-site", "same-origin")));
+        assert!(!same_origin(&origin, &with("origin", "null")));
+        assert!(!same_origin(
+            &origin,
+            &with("origin", "https://slate.nikhilpaleti.com")
+        ));
+        assert!(!same_origin(&origin, &with("sec-fetch-site", "same-site")));
+        assert!(!same_origin(&origin, &HeaderMap::new()));
     }
 
     #[test]

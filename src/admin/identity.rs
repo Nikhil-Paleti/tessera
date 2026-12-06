@@ -33,11 +33,11 @@ pub async fn admin_login(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) ->
         return None;
     }
     let ip: IpAddr = client_ip(headers, peer).parse().ok()?;
-    if own_ips().await?.contains(&ip) {
+    if own_ips(cfg).await?.contains(&ip) {
         // This server's node belongs to the same login, so anything running here would pass.
         return None;
     }
-    let whois = whois(ip).await?;
+    let whois = whois(cfg, ip).await?;
     if !whois.node.tags.is_empty() {
         return None;
     }
@@ -57,34 +57,38 @@ fn from_caddy(cfg: &Config, headers: &HeaderMap) -> bool {
     Sha256::digest(want.as_bytes()) == Sha256::digest(got.as_bytes())
 }
 
-/// Runs `tailscale` with these arguments and parses its JSON output.
-async fn tailscale<T: for<'de> Deserialize<'de>>(args: &[&str]) -> Option<T> {
+/// Runs `tailscale` with these arguments and parses its JSON output. Gives up after
+/// 3 seconds, including any wait for a free slot.
+async fn tailscale<T: for<'de> Deserialize<'de>>(cfg: &Config, args: &[&str]) -> Option<T> {
     // Each call is a process; a flood of requests shouldn't become a flood of processes.
     static RUNNING: Semaphore = Semaphore::const_new(4);
-    let _slot = RUNNING.acquire().await.ok()?;
-    let run = Command::new("tailscale")
-        .args(args)
-        .kill_on_drop(true)
-        .output();
+    let run = async {
+        let _slot = RUNNING.acquire().await.ok()?;
+        Command::new(&cfg.tailscale)
+            .args(args)
+            .kill_on_drop(true)
+            .output()
+            .await
+            .ok()
+    };
     let out = tokio::time::timeout(Duration::from_secs(3), run)
         .await
-        .ok()?
-        .ok()?;
+        .ok()??;
     if !out.status.success() {
         return None;
     }
     serde_json::from_slice(&out.stdout).ok()
 }
 
-async fn whois(ip: IpAddr) -> Option<Whois> {
-    tailscale(&["whois", "--json", &ip.to_string()]).await
+async fn whois(cfg: &Config, ip: IpAddr) -> Option<Whois> {
+    tailscale(cfg, &["whois", "--json", &ip.to_string()]).await
 }
 
 /// This server's own tailnet addresses, looked up once.
-async fn own_ips() -> Option<&'static Vec<IpAddr>> {
+async fn own_ips(cfg: &Config) -> Option<&'static Vec<IpAddr>> {
     static IPS: OnceCell<Vec<IpAddr>> = OnceCell::const_new();
     IPS.get_or_try_init(|| async {
-        let status: Status = tailscale(&["status", "--json", "--peers=false"])
+        let status: Status = tailscale(cfg, &["status", "--json", "--peers=false"])
             .await
             .ok_or(())?;
         Ok::<_, ()>(status.self_node.tailscale_ips)

@@ -125,6 +125,15 @@ pub struct Config {
     )]
     pub mcp_resources: Vec<Url>,
 
+    /// The `tailscale` binary, by absolute path so `PATH` can't swap it.
+    #[arg(
+        long,
+        env = "TESSERA_TAILSCALE",
+        default_value = "/usr/bin/tailscale",
+        global = true
+    )]
+    pub tailscale: PathBuf,
+
     /// Local development: passkeys on `localhost`, and this machine is the admin.
     #[arg(long, env = "TESSERA_DEV", global = true)]
     pub dev: bool,
@@ -148,8 +157,12 @@ impl Config {
     pub fn check(&self) -> anyhow::Result<()> {
         // Apps get it as X-Tessera-User; empty would let a client's own header through.
         anyhow::ensure!(
-            !self.user_name.trim().is_empty() && !self.user_name.chars().any(char::is_control),
-            "TESSERA_USER_NAME must be a plain, non-empty name"
+            !self.user_name.trim().is_empty()
+                && self
+                    .user_name
+                    .chars()
+                    .all(|c| c.is_ascii_graphic() || c == ' '),
+            "TESSERA_USER_NAME must be a plain ASCII name"
         );
         if self.dev {
             anyhow::ensure!(
@@ -170,6 +183,29 @@ impl Config {
         anyhow::ensure!(
             self.admin_proxy_key.as_ref().is_some_and(|k| k.len() >= 32),
             "set TESSERA_ADMIN_PROXY_KEY to at least 32 random characters"
+        );
+        // Reachable from elsewhere, X-Forwarded-* could be forged straight at tessera.
+        anyhow::ensure!(
+            self.listen.ip().is_loopback() && self.admin_listen.ip().is_loopback(),
+            "TESSERA_LISTEN and TESSERA_ADMIN_LISTEN must be loopback; Caddy sits in front"
+        );
+        anyhow::ensure!(
+            self.cookie_domain.is_some() && self.allows_return_to(&self.origin),
+            "TESSERA_COOKIE_DOMAIN must be set and cover TESSERA_ORIGIN"
+        );
+        anyhow::ensure!(
+            self.mcp_resources.iter().all(|u| u.scheme() == "https"),
+            "TESSERA_MCP_RESOURCES must be https"
+        );
+        anyhow::ensure!(
+            self.oauth_redirects
+                .iter()
+                .all(|u| u.starts_with("https://")),
+            "TESSERA_OAUTH_REDIRECTS must be https"
+        );
+        anyhow::ensure!(
+            self.tailscale.is_absolute(),
+            "TESSERA_TAILSCALE must be an absolute path"
         );
         Ok(())
     }
@@ -221,6 +257,7 @@ impl Config {
             admin_proxy_key: Some("k".repeat(32)),
             oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
             mcp_resources: vec!["https://mcp.nikhilpaleti.com".parse().unwrap()],
+            tailscale: "/usr/bin/tailscale".into(),
             dev: false,
             user_name: "owner".into(),
         }

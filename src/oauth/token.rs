@@ -41,6 +41,8 @@ pub struct TokenRequest {
 /// Errors in the shape RFC 6749 asks for: `{"error": "invalid_grant"}`.
 pub enum TokenError {
     Grant(&'static str),
+    /// Unknown client: 401, so the client knows to register again.
+    Client,
     Internal(AppError),
 }
 
@@ -56,6 +58,11 @@ impl IntoResponse for TokenError {
             TokenError::Grant(error) => {
                 (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response()
             }
+            TokenError::Client => (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "invalid_client" })),
+            )
+                .into_response(),
             TokenError::Internal(e) => e.into_response(),
         }
     }
@@ -71,9 +78,16 @@ pub async fn token(
     let Ok(Form(req)) = form else {
         return Err(TokenError::Grant("invalid_request"));
     };
+    let known: Option<i64> = sqlx::query_scalar("SELECT 1 FROM oauth_client WHERE client_id = ?")
+        .bind(&req.client_id)
+        .fetch_optional(&st.db)
+        .await?;
+    if known.is_none() {
+        return Err(TokenError::Client);
+    }
     match req.grant_type.as_str() {
         "authorization_code" => from_code(&st, &req, &client_ip(&headers, peer)).await,
-        "refresh_token" => from_refresh(&st.db, &req, &client_ip(&headers, peer)).await,
+        "refresh_token" => from_refresh(&st, &req, &client_ip(&headers, peer)).await,
         _ => Err(TokenError::Grant("unsupported_grant_type")),
     }
 }
@@ -137,12 +151,18 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
 }
 
 async fn from_refresh(
-    db: &SqlitePool,
+    st: &SharedState,
     req: &TokenRequest,
     ip: &str,
 ) -> Result<Response, TokenError> {
+    let db = &st.db;
     let Some(old) = &req.refresh_token else {
         return Err(TokenError::Grant("invalid_request"));
+    };
+    // RFC 8707: a resource sent with a refresh must be the grant's own.
+    let resource = match &req.resource {
+        Some(r) => Some(resource_origin(&st.cfg, r).ok_or(TokenError::Grant("invalid_target"))?),
+        None => None,
     };
     let (access, refresh) = (new_token(ACCESS_PREFIX), new_token(REFRESH_PREFIX));
     let t = now();
@@ -151,7 +171,8 @@ async fn from_refresh(
         "UPDATE oauth_grant
          SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, last_used_at = ?,
              prev_refresh_hash = refresh_hash
-         WHERE refresh_hash = ? AND client_id = ? AND last_used_at > ?",
+         WHERE refresh_hash = ? AND client_id = ? AND last_used_at > ?
+           AND (? IS NULL OR resource = ?)",
     )
     .bind(hash_token(&access))
     .bind(t + ACCESS_SECS)
@@ -160,6 +181,8 @@ async fn from_refresh(
     .bind(hash_token(old))
     .bind(&req.client_id)
     .bind(t - IDLE_SECS)
+    .bind(&resource)
+    .bind(&resource)
     .execute(db)
     .await?;
     if rotated.rows_affected() != 1 {

@@ -32,7 +32,7 @@ pub async fn create(
     headers: HeaderMap,
     Json(req): Json<CreateRequest>,
 ) -> Result<Json<Value>, AppError> {
-    super::confirm::require(&st, &headers).await?;
+    super::confirm::require_passkey(&st, &headers).await?;
     let name = req.name.trim();
     let app = req.app.trim().to_ascii_lowercase();
     // The name goes into a response header, which can't hold control characters.

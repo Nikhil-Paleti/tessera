@@ -53,7 +53,8 @@ pub async fn register(
             "redirect_uris must be loopback or an allowed callback",
         ));
     }
-    let ip = client_ip(&headers, peer);
+    // Grouped like sign-in ceremonies: one IPv6 /64 is one client.
+    let ip = crate::pending::client_key(&client_ip(&headers, peer));
     let t = now();
     let recent: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM oauth_client WHERE ip = ? AND created_at > ?")

@@ -22,7 +22,9 @@ use crate::db;
 use crate::error::AppError;
 use crate::web::{SharedState, client_ip};
 
-const COOKIE: &str = "tessera_admin_ok";
+/// `__Host-` (https only) means no sibling subdomain can set or shadow it.
+const COOKIE: &str = "__Host-tessera_admin_ok";
+const DEV_COOKIE: &str = "tessera_admin_ok";
 const VALID: Duration = Duration::from_mins(5);
 
 /// Confirmations given in the last five minutes, by hash of their cookie value.
@@ -41,6 +43,11 @@ impl Confirmations {
         token
     }
 
+    /// Forget every confirmation, e.g. when a passkey is removed.
+    pub fn clear(&self) {
+        self.0.lock().expect("confirm lock poisoned").clear();
+    }
+
     fn holds(&self, token: &str) -> bool {
         let ok = self.0.lock().expect("confirm lock poisoned");
         ok.get(&hash_token(token))
@@ -50,17 +57,40 @@ impl Confirmations {
 
 /// `Ok` if this request may change access: a fresh confirmation, or no passkeys yet.
 pub async fn require(st: &SharedState, headers: &HeaderMap) -> Result<(), AppError> {
-    let confirmed = cookie(headers).is_some_and(|t| st.confirmations.holds(t));
-    if confirmed {
-        return Ok(());
-    }
-    let passkeys: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM passkey")
-        .fetch_one(&st.db)
-        .await?;
-    if passkeys == 0 {
+    if confirmed(st, headers) || passkey_count(st).await? == 0 {
         return Ok(());
     }
     Err(AppError::Forbidden("confirm_required"))
+}
+
+/// Like [`require`], but with no passkeys the answer is no: tokens made before the
+/// first passkey would outlive it.
+pub async fn require_passkey(st: &SharedState, headers: &HeaderMap) -> Result<(), AppError> {
+    if passkey_count(st).await? == 0 {
+        return Err(AppError::BadRequest("add a passkey first"));
+    }
+    if confirmed(st, headers) {
+        return Ok(());
+    }
+    Err(AppError::Forbidden("confirm_required"))
+}
+
+fn confirmed(st: &SharedState, headers: &HeaderMap) -> bool {
+    cookies(headers, cookie_name(st)).any(|t| st.confirmations.holds(t))
+}
+
+async fn passkey_count(st: &SharedState) -> Result<i64, AppError> {
+    Ok(sqlx::query_scalar("SELECT COUNT(*) FROM passkey")
+        .fetch_one(&st.db)
+        .await?)
+}
+
+fn cookie_name(st: &SharedState) -> &'static str {
+    if st.cfg.admin_origin.scheme() == "https" {
+        COOKIE
+    } else {
+        DEV_COOKIE
+    }
 }
 
 /// Step 1: a challenge for any registered passkey.
@@ -71,7 +101,7 @@ pub async fn start(State(st): State<SharedState>) -> Result<Json<serde_json::Val
         .map(|p| p.passkey)
         .collect();
     let (options, state) = st
-        .webauthn
+        .admin_webauthn
         .start_passkey_authentication(&passkeys)
         .map_err(|e| AppError::Internal(format!("start confirmation: {e}")))?;
     let id = st.admin_checks.insert("admin", state);
@@ -97,7 +127,7 @@ pub async fn finish(
         .take(&req.id)
         .ok_or(AppError::Unauthorized("timed out, try again"))?;
     let Ok(result) = st
-        .webauthn
+        .admin_webauthn
         .finish_passkey_authentication(&req.credential, &state)
     else {
         db::audit(&st.db, "confirm_failed", None, Some(&ip)).await;
@@ -120,21 +150,23 @@ pub async fn finish(
         ""
     };
     let set = format!(
-        "{COOKIE}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{secure}",
+        "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{secure}",
+        cookie_name(&st),
         st.confirmations.grant(),
         VALID.as_secs()
     );
     Ok(([(header::SET_COOKIE, set)], Json(json!({ "ok": true }))).into_response())
 }
 
-fn cookie(headers: &HeaderMap) -> Option<&str> {
+/// Every value sent for cookie `name`.
+fn cookies<'a>(headers: &'a HeaderMap, name: &'a str) -> impl Iterator<Item = &'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, _)| *name == COOKIE)
+        .filter(move |(n, _)| *n == name)
         .map(|(_, value)| value)
 }
 
@@ -148,5 +180,7 @@ mod tests {
         let token = c.grant();
         assert!(c.holds(&token));
         assert!(!c.holds("forged"));
+        c.clear();
+        assert!(!c.holds(&token));
     }
 }
