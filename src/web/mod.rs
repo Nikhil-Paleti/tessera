@@ -11,7 +11,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use sqlx::SqlitePool;
 use tower_http::set_header::SetResponseHeaderLayer;
-use webauthn_rs::prelude::{PasskeyAuthentication, Uuid, Webauthn};
+use webauthn_rs::prelude::{PasskeyAuthentication, Url, Uuid, Webauthn};
 
 use crate::config::Config;
 use crate::db;
@@ -147,17 +147,17 @@ pub fn user_agent(headers: &HeaderMap) -> Option<&str> {
         .and_then(|v| v.to_str().ok())
 }
 
-/// Only same-site relative paths for now. PR 2 widens this to `https://*.nikhilpaleti.com`.
-pub fn safe_next(next: Option<&str>) -> String {
-    match next {
-        Some(n)
-            if n.starts_with('/')
-                && !n.starts_with("//")
-                && !n.starts_with("/\\")
-                && !n.chars().any(char::is_control) =>
-        {
-            n.to_owned()
-        }
+/// Where to send the browser after login: a local path, or a URL that
+/// [`Config::allows_return_to`] accepts. Anything else goes to `/`.
+pub fn safe_next(cfg: &Config, next: Option<&str>) -> String {
+    let Some(next) = next.filter(|n| !n.chars().any(char::is_control)) else {
+        return "/".to_owned();
+    };
+    if next.starts_with('/') && !next.starts_with("//") && !next.starts_with("/\\") {
+        return next.to_owned();
+    }
+    match Url::parse(next) {
+        Ok(url) if cfg.allows_return_to(&url) => url.into(),
         _ => "/".to_owned(),
     }
 }
@@ -174,14 +174,49 @@ fn escape_html(s: &str) -> String {
 mod tests {
     use super::*;
 
+    fn config(origin: &str, cookie_domain: Option<&str>) -> Config {
+        Config {
+            listen: "127.0.0.1:7000".parse().unwrap(),
+            db: "tessera.db".into(),
+            rp_id: "nikhilpaleti.com".into(),
+            origin: origin.parse().unwrap(),
+            cookie_domain: cookie_domain.map(Into::into),
+            user_name: "owner".into(),
+        }
+    }
+
     #[test]
-    fn next_allows_local_paths_only() {
-        assert_eq!(safe_next(Some("/notes?x=1")), "/notes?x=1");
-        assert_eq!(safe_next(None), "/");
-        assert_eq!(safe_next(Some("https://evil.example")), "/");
-        assert_eq!(safe_next(Some("//evil.example")), "/");
-        assert_eq!(safe_next(Some("/\\evil.example")), "/");
-        assert_eq!(safe_next(Some("/a\nb")), "/");
+    fn next_allows_local_paths() {
+        let cfg = config("http://localhost:7000", None);
+        assert_eq!(safe_next(&cfg, Some("/notes?x=1")), "/notes?x=1");
+        assert_eq!(safe_next(&cfg, None), "/");
+        assert_eq!(safe_next(&cfg, Some("//evil.example")), "/");
+        assert_eq!(safe_next(&cfg, Some("/\\evil.example")), "/");
+        assert_eq!(safe_next(&cfg, Some("/a\nb")), "/");
+    }
+
+    #[test]
+    fn next_allows_own_subdomains_only() {
+        let cfg = config("https://tessera.nikhilpaleti.com", Some("nikhilpaleti.com"));
+        let ok = |u: &str| safe_next(&cfg, Some(u)) == u;
+        assert!(ok("https://slate.nikhilpaleti.com/notes?x=1"));
+        assert!(ok("https://nikhilpaleti.com/"));
+        assert!(!ok("https://evil.example/"));
+        assert!(!ok("https://evilnikhilpaleti.com/"));
+        assert!(!ok("https://nikhilpaleti.com.evil.example/"));
+        assert!(!ok("http://slate.nikhilpaleti.com/"));
+        assert!(!ok("https://me@slate.nikhilpaleti.com/"));
+        assert!(!ok("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn next_in_dev_allows_origin_host_on_any_port() {
+        let cfg = config("http://localhost:7000", None);
+        assert_eq!(
+            safe_next(&cfg, Some("http://localhost:8080/app")),
+            "http://localhost:8080/app"
+        );
+        assert_eq!(safe_next(&cfg, Some("http://127.0.0.1:8080/")), "/");
     }
 
     #[test]

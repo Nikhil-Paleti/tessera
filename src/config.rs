@@ -83,4 +83,26 @@ impl Config {
     pub fn secure_cookies(&self) -> bool {
         self.origin.scheme() == "https"
     }
+
+    /// May the browser be sent to `url` after login? Same scheme as the origin, no
+    /// credentials in the URL, and a host on the cookie domain (or, in dev, the origin's host).
+    pub fn allows_return_to(&self, url: &Url) -> bool {
+        let Some(host) = url.host_str() else {
+            return false;
+        };
+        let host_ok = match &self.cookie_domain {
+            Some(domain) => {
+                let domain = domain.trim_start_matches('.');
+                host == domain
+                    || host
+                        .strip_suffix(domain)
+                        .is_some_and(|sub| sub.ends_with('.'))
+            }
+            None => Some(host) == self.origin.host_str(),
+        };
+        host_ok
+            && url.scheme() == self.origin.scheme()
+            && url.username().is_empty()
+            && url.password().is_none()
+    }
 }

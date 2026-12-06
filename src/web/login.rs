@@ -26,7 +26,7 @@ pub async fn page(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     if session::current(&st.db, &headers).await?.is_some() {
-        return Ok(Redirect::to(&safe_next(q.next.as_deref())).into_response());
+        return Ok(Redirect::to(&safe_next(&st.cfg, q.next.as_deref())).into_response());
     }
     Ok(Html(include_str!("../../static/login.html")).into_response())
 }
@@ -102,7 +102,7 @@ pub async fn finish(
 
     Ok((
         [(header::SET_COOKIE, session::set_cookie(&st.cfg, &token))],
-        Json(json!({ "redirect": safe_next(req.next.as_deref()) })),
+        Json(json!({ "redirect": safe_next(&st.cfg, req.next.as_deref()) })),
     )
         .into_response())
 }
