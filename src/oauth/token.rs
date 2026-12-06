@@ -1,8 +1,11 @@
 //! `/oauth/token`: trade a code (with its PKCE verifier) or a refresh token for
-//! a one-hour access token. Refresh tokens rotate on every use.
+//! a one-hour access token. Refresh tokens rotate on every use, and an old one
+//! coming back revokes the connection: one of the two copies was stolen.
 
-use axum::extract::State;
-use axum::http::StatusCode;
+use std::net::SocketAddr;
+
+use axum::extract::{ConnectInfo, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
 use serde::Deserialize;
@@ -11,12 +14,15 @@ use sqlx::SqlitePool;
 
 use super::resource_origin;
 use crate::crypto::{b64url, hash_token, now, random_token};
+use crate::db;
 use crate::error::AppError;
-use crate::web::SharedState;
+use crate::web::{SharedState, client_ip};
 
 const ACCESS_SECS: i64 = 3600;
 /// A connection unused for this long has to be approved again.
 const IDLE_SECS: i64 = 90 * 24 * 3600;
+/// Two refreshes racing with the same token aren't theft: no revoking this soon after.
+const RACE_SECS: i64 = 30;
 pub const ACCESS_PREFIX: &str = "tsa_";
 const REFRESH_PREFIX: &str = "tso_";
 
@@ -56,11 +62,13 @@ impl IntoResponse for TokenError {
 
 pub async fn token(
     State(st): State<SharedState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Form(req): Form<TokenRequest>,
 ) -> Result<Response, TokenError> {
     match req.grant_type.as_str() {
         "authorization_code" => from_code(&st, &req).await,
-        "refresh_token" => from_refresh(&st.db, &req).await,
+        "refresh_token" => from_refresh(&st.db, &req, &client_ip(&headers, peer)).await,
         _ => Err(TokenError::Grant("unsupported_grant_type")),
     }
 }
@@ -95,6 +103,15 @@ async fn from_code(st: &SharedState, req: &TokenRequest) -> Result<Response, Tok
 
     let (access, refresh) = (new_token(ACCESS_PREFIX), new_token(REFRESH_PREFIX));
     let t = now();
+    // A new approval replaces the client's old one for this server; idle ones go too.
+    sqlx::query(
+        "DELETE FROM oauth_grant WHERE (client_id = ? AND resource = ?) OR last_used_at <= ?",
+    )
+    .bind(&client_id)
+    .bind(&resource)
+    .bind(t - IDLE_SECS)
+    .execute(&st.db)
+    .await?;
     sqlx::query(
         "INSERT INTO oauth_grant
          (client_id, resource, access_hash, access_expires_at, refresh_hash, created_at, last_used_at)
@@ -112,7 +129,11 @@ async fn from_code(st: &SharedState, req: &TokenRequest) -> Result<Response, Tok
     Ok(issued(&access, &refresh))
 }
 
-async fn from_refresh(db: &SqlitePool, req: &TokenRequest) -> Result<Response, TokenError> {
+async fn from_refresh(
+    db: &SqlitePool,
+    req: &TokenRequest,
+    ip: &str,
+) -> Result<Response, TokenError> {
     let Some(old) = &req.refresh_token else {
         return Err(TokenError::Grant("invalid_request"));
     };
@@ -121,7 +142,8 @@ async fn from_refresh(db: &SqlitePool, req: &TokenRequest) -> Result<Response, T
     // Rotate in one statement: the old refresh token stops working as the new one is issued.
     let rotated = sqlx::query(
         "UPDATE oauth_grant
-         SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, last_used_at = ?
+         SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, last_used_at = ?,
+             prev_refresh_hash = refresh_hash
          WHERE refresh_hash = ? AND client_id = ? AND last_used_at > ?",
     )
     .bind(hash_token(&access))
@@ -134,9 +156,34 @@ async fn from_refresh(db: &SqlitePool, req: &TokenRequest) -> Result<Response, T
     .execute(db)
     .await?;
     if rotated.rows_affected() != 1 {
+        revoke_if_reused(db, &hash_token(old), t, ip).await?;
         return Err(TokenError::Grant("invalid_grant"));
     }
     Ok(issued(&access, &refresh))
+}
+
+/// An already-rotated refresh token was presented: someone else holds a copy.
+async fn revoke_if_reused(
+    db: &SqlitePool,
+    old_hash: &str,
+    t: i64,
+    ip: &str,
+) -> Result<(), TokenError> {
+    let revoked: Option<(String, String)> = sqlx::query_as(
+        "DELETE FROM oauth_grant WHERE prev_refresh_hash = ? AND last_used_at <= ?
+         RETURNING (SELECT name FROM oauth_client c WHERE c.client_id = oauth_grant.client_id),
+                   resource",
+    )
+    .bind(old_hash)
+    .bind(t - RACE_SECS)
+    .fetch_optional(db)
+    .await?;
+    if let Some((client, resource)) = revoked {
+        let detail = format!("{client} for {resource}: an old refresh token was used again");
+        tracing::warn!("revoked connection: {detail}");
+        db::audit(db, "connection_revoked", Some(&detail), Some(ip)).await;
+    }
+    Ok(())
 }
 
 fn issued(access: &str, refresh: &str) -> Response {
