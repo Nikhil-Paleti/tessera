@@ -34,15 +34,17 @@ pub async fn list_passkeys(db: &SqlitePool) -> Result<Vec<StoredPasskey>, AppErr
         sqlx::query_as("SELECT id, name, credential FROM passkey ORDER BY id")
             .fetch_all(db)
             .await?;
-    rows.into_iter()
-        .map(|(id, name, json)| {
-            Ok(StoredPasskey {
-                id,
-                name,
-                passkey: serde_json::from_str(&json)?,
-            })
+    // One unreadable row shouldn't stop every other passkey from signing in.
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, name, json)| match serde_json::from_str(&json) {
+            Ok(passkey) => Some(StoredPasskey { id, name, passkey }),
+            Err(e) => {
+                tracing::error!("passkey {id} ({name}) is unreadable, skipping it: {e}");
+                None
+            }
         })
-        .collect()
+        .collect())
 }
 
 pub async fn insert_passkey(

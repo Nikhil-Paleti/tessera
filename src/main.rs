@@ -69,6 +69,16 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Ctrl-C, or SIGTERM from `systemctl stop`.
+async fn shutdown() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("SIGTERM handler");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
+}
+
 async fn run(name: &str, addr: SocketAddr, origin: &Url, app: axum::Router) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
@@ -78,9 +88,7 @@ async fn run(name: &str, addr: SocketAddr, origin: &Url, app: axum::Router) -> a
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
-    })
+    .with_graceful_shutdown(shutdown())
     .await?;
     Ok(())
 }

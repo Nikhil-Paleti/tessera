@@ -45,11 +45,20 @@ pub async fn create(
 }
 
 /// The session for this request, if the cookie is present and still valid.
+/// The session of this request. A browser can hold more than one `tessera_session`
+/// (an old host-only one, or one planted by a sibling site), so the first that is
+/// valid wins rather than simply the first.
 pub async fn current(db: &SqlitePool, headers: &HeaderMap) -> Result<Option<Session>, AppError> {
-    let Some(token) = cookie_value(headers) else {
-        return Ok(None);
-    };
-    let id_hash = hash_token(&token);
+    for token in cookie_values(headers) {
+        if let Some(session) = lookup(db, &token).await? {
+            return Ok(Some(session));
+        }
+    }
+    Ok(None)
+}
+
+async fn lookup(db: &SqlitePool, token: &str) -> Result<Option<Session>, AppError> {
+    let id_hash = hash_token(token);
     let row: Option<(i64, i64, i64, String)> = sqlx::query_as(
         "SELECT s.created_at, s.last_seen_at, s.expires_at, p.name
          FROM session s JOIN passkey p ON p.id = s.passkey_id
@@ -115,18 +124,21 @@ fn cookie(cfg: &Config, value: &str, max_age: i64) -> String {
 
 /// The stored id of the session this request's cookie names, if any. Not checked against the DB.
 pub fn cookie_id(headers: &HeaderMap) -> Option<String> {
-    cookie_value(headers).map(|v| hash_token(&v))
+    cookie_values(headers).first().map(|v| hash_token(v))
 }
 
-fn cookie_value(headers: &HeaderMap) -> Option<String> {
+/// Every `tessera_session` value sent, at most four.
+fn cookie_values(headers: &HeaderMap) -> Vec<String> {
     headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, value)| *name == COOKIE_NAME && !value.is_empty())
+        .filter(|(name, value)| *name == COOKIE_NAME && !value.is_empty())
         .map(|(_, value)| value.to_owned())
+        .take(4)
+        .collect()
 }
 
 #[cfg(test)]
@@ -141,7 +153,7 @@ mod tests {
             COOKIE,
             HeaderValue::from_static("a=1; tessera_session=abc; b=2"),
         );
-        assert_eq!(cookie_value(&h).as_deref(), Some("abc"));
+        assert_eq!(cookie_values(&h), ["abc"]);
     }
 
     #[test]
@@ -151,6 +163,6 @@ mod tests {
             COOKIE,
             HeaderValue::from_static("xtessera_session=abc; tessera_session="),
         );
-        assert_eq!(cookie_value(&h), None);
+        assert_eq!(cookie_values(&h), Vec::<String>::new());
     }
 }
