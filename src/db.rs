@@ -93,26 +93,29 @@ pub async fn record_passkey_use(
 }
 
 /// Best effort: an audit write failing must not break a login.
-/// Older audit rows are dropped, so failed sign-ins can't fill the disk.
-const AUDIT_ROWS: i64 = 10_000;
+/// Failures anyone can cause (a bad sign-in) keep only their newest rows, so they can
+/// neither fill the disk nor push the owner's own history out of the log.
+const FAILURES_KEPT: i64 = 1_000;
+const FAILURES: [&str; 2] = ["login_failed", "confirm_failed"];
 
 pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Option<&str>) {
-    let res = sqlx::query("INSERT INTO audit (at, event, detail, ip) VALUES (?, ?, ?, ?)")
+    let mut res = sqlx::query("INSERT INTO audit (at, event, detail, ip) VALUES (?, ?, ?, ?)")
         .bind(now())
         .bind(event)
         .bind(detail)
         .bind(ip)
         .execute(db)
         .await;
-    let res = match res {
-        Ok(_) => {
-            sqlx::query("DELETE FROM audit WHERE id <= (SELECT MAX(id) FROM audit) - ?")
-                .bind(AUDIT_ROWS)
-                .execute(db)
-                .await
-        }
-        Err(e) => Err(e),
-    };
+    if res.is_ok() && FAILURES.contains(&event) {
+        res = sqlx::query(
+            "DELETE FROM audit WHERE event IN ('login_failed', 'confirm_failed') AND id <
+             (SELECT id FROM audit WHERE event IN ('login_failed', 'confirm_failed')
+              ORDER BY id DESC LIMIT 1 OFFSET ?)",
+        )
+        .bind(FAILURES_KEPT - 1)
+        .execute(db)
+        .await;
+    }
     if let Err(e) = res {
         tracing::warn!("audit write failed: {e}");
     }
