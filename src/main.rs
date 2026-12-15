@@ -7,17 +7,20 @@ mod oauth;
 mod pending;
 mod ratelimit;
 mod session;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tests;
 mod tokens;
 mod web;
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 
 use anyhow::Context;
 use clap::Parser;
 use sqlx::SqlitePool;
 use tracing_subscriber::EnvFilter;
-use webauthn_rs::prelude::{Url, WebauthnBuilder};
+use webauthn_rs::prelude::Url;
 
 use config::{Cli, Command, Config, PasskeyAction};
 
@@ -78,27 +81,7 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     if !cfg.is_dev() {
         admin::wait_for_tailscale(&cfg).await?;
     }
-    // One per site, so a passkey prompt made on one can't be used on the other.
-    let webauthn = WebauthnBuilder::new(&cfg.rp_id, &cfg.origin)
-        .context("TESSERA_ORIGIN must be on TESSERA_RP_ID or one of its subdomains")?
-        .rp_name("tessera")
-        .build()?;
-    let admin_webauthn = WebauthnBuilder::new(&cfg.rp_id, &cfg.admin_origin)
-        .context("TESSERA_ADMIN_ORIGIN must be on TESSERA_RP_ID or one of its subdomains")?
-        .rp_name("tessera")
-        .build()?;
-
-    let state = Arc::new(web::AppState {
-        cfg: cfg.clone(),
-        db,
-        webauthn,
-        admin_webauthn,
-        logins: pending::Pending::new(),
-        enrollments: pending::Pending::new(),
-        admin_checks: pending::Pending::new(),
-        confirmations: admin::Confirmations::new(),
-        limits: ratelimit::RateLimit::new(ratelimit::PER_MINUTE),
-    });
+    let state = web::AppState::new(cfg.clone(), db)?;
     if cfg.is_dev() {
         tracing::warn!("dev mode: anything on this machine can use the admin site");
     }

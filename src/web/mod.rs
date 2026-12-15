@@ -11,7 +11,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use sqlx::SqlitePool;
 use tower_http::set_header::SetResponseHeaderLayer;
-use webauthn_rs::prelude::{PasskeyAuthentication, Url, Webauthn};
+use webauthn_rs::prelude::{PasskeyAuthentication, Url, Webauthn, WebauthnBuilder};
 
 use crate::config::Config;
 use crate::db;
@@ -36,6 +36,33 @@ pub struct AppState {
 }
 
 pub type SharedState = Arc<AppState>;
+
+impl AppState {
+    /// Everything the two sites share, built from checked settings and an open database.
+    pub fn new(cfg: Config, db: SqlitePool) -> anyhow::Result<SharedState> {
+        use anyhow::Context;
+        // One per site, so a passkey prompt made on one can't be used on the other.
+        let webauthn = WebauthnBuilder::new(&cfg.rp_id, &cfg.origin)
+            .context("TESSERA_ORIGIN must be on TESSERA_RP_ID or one of its subdomains")?
+            .rp_name("tessera")
+            .build()?;
+        let admin_webauthn = WebauthnBuilder::new(&cfg.rp_id, &cfg.admin_origin)
+            .context("TESSERA_ADMIN_ORIGIN must be on TESSERA_RP_ID or one of its subdomains")?
+            .rp_name("tessera")
+            .build()?;
+        Ok(Arc::new(Self {
+            cfg,
+            db,
+            webauthn,
+            admin_webauthn,
+            logins: Pending::new(),
+            enrollments: Pending::new(),
+            admin_checks: Pending::new(),
+            confirmations: crate::admin::Confirmations::new(),
+            limits: crate::ratelimit::RateLimit::new(crate::ratelimit::PER_MINUTE),
+        }))
+    }
+}
 
 pub fn router(state: SharedState) -> Router {
     // Callable without signing in, and each costs a write or a passkey check.

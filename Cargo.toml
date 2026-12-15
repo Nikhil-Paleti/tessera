@@ -18,3 +18,9 @@ tower-http = { version = "0.7", features = ["set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 webauthn-rs = "0.6"
+
+[dev-dependencies]
+http-body-util = "0.1"
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+serde_cbor_2 = "0.13"
+tower = { version = "0.5", features = ["util"] }

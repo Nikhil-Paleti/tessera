@@ -1,0 +1,304 @@
+//! Test helpers: a full tessera on a temporary database, requests sent straight to
+//! its routers, and a software passkey that signs like a real authenticator.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use p256::ecdsa::signature::Signer;
+use p256::ecdsa::{DerSignature, SigningKey};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
+use tower::ServiceExt;
+use webauthn_rs::prelude::{Passkey, RegisterPublicKeyCredential, Uuid, Webauthn};
+
+use crate::config::Config;
+use crate::crypto::{b64url, random_token};
+use crate::web::{AppState, SharedState};
+
+/// A running-in-memory tessera. The database file is removed when this is dropped.
+pub struct TestApp {
+    pub state: SharedState,
+    pub login: Router,
+    #[expect(dead_code, reason = "the admin site's tests come in a later change")]
+    pub admin: Router,
+    dir: PathBuf,
+}
+
+impl TestApp {
+    pub async fn new() -> Self {
+        Self::with(Config::for_tests()).await
+    }
+
+    pub async fn with(cfg: Config) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "tessera-test-{}-{}",
+            std::process::id(),
+            random_token()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let db = crate::db::open(&dir.join("t.db"), true).await.unwrap();
+        let state = AppState::new(cfg, db).unwrap();
+        Self {
+            login: crate::web::router(state.clone()),
+            admin: crate::admin::router(state.clone()),
+            state,
+            dir,
+        }
+    }
+
+    pub fn db(&self) -> &SqlitePool {
+        &self.state.db
+    }
+}
+
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// What came back from a request.
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+}
+
+impl Reply {
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.body)
+            .unwrap_or_else(|e| panic!("not JSON ({e}): {}", String::from_utf8_lossy(&self.body)))
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).and_then(|v| v.to_str().ok())
+    }
+
+    /// `name=value` from a `Set-Cookie` header, ready for a `Cookie` header.
+    pub fn cookie(&self, name: &str) -> Option<String> {
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .filter_map(|v| v.split(';').next())
+            .find(|pair| pair.split_once('=').is_some_and(|(n, _)| n == name))
+            .map(str::to_owned)
+    }
+}
+
+/// Send `req` to `router` as if from Caddy on this machine.
+pub async fn send(router: &Router, req: Request<Body>) -> Reply {
+    send_from(router, req, "127.0.0.1:40000".parse().unwrap()).await
+}
+
+pub async fn send_from(router: &Router, mut req: Request<Body>, peer: SocketAddr) -> Reply {
+    req.extensions_mut().insert(ConnectInfo(peer));
+    let res = router.clone().oneshot(req).await.unwrap();
+    let (parts, body) = res.into_parts();
+    Reply {
+        status: parts.status,
+        headers: parts.headers,
+        body: body.collect().await.unwrap().to_bytes().to_vec(),
+    }
+}
+
+/// A `GET` with these headers.
+pub fn get(uri: &str, headers: &[(&str, &str)]) -> Request<Body> {
+    let mut req = Request::get(uri);
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    req.body(Body::empty()).unwrap()
+}
+
+/// A `POST` with a JSON body and these headers.
+pub fn post_json(uri: &str, body: &Value, headers: &[(&str, &str)]) -> Request<Body> {
+    let mut req = Request::post(uri).header(header::CONTENT_TYPE, "application/json");
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    req.body(Body::from(body.to_string())).unwrap()
+}
+
+/// A P-256 passkey held in memory, answering WebAuthn ceremonies the way a platform
+/// authenticator does (attestation "none", user verified).
+pub struct SoftPasskey {
+    key: SigningKey,
+    pub cred_id: Vec<u8>,
+    rp_id: String,
+    counter: u32,
+}
+
+impl SoftPasskey {
+    pub fn new(rp_id: &str) -> Self {
+        let key = loop {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).unwrap();
+            if let Ok(key) = SigningKey::from_slice(&bytes) {
+                break key;
+            }
+        };
+        let mut cred_id = vec![0u8; 16];
+        getrandom::fill(&mut cred_id).unwrap();
+        Self {
+            key,
+            cred_id,
+            rp_id: rp_id.to_owned(),
+            counter: 0,
+        }
+    }
+
+    /// Register with `webauthn` the way the admin site does, and return the stored form.
+    pub fn register(&mut self, webauthn: &Webauthn, origin: &str) -> Passkey {
+        let (options, state) = webauthn
+            .start_passkey_registration(Uuid::new_v4(), "owner", "owner", None)
+            .unwrap();
+        let options = serde_json::to_value(options).unwrap();
+        let credential: RegisterPublicKeyCredential =
+            serde_json::from_value(self.create(&options, origin)).unwrap();
+        webauthn
+            .finish_passkey_registration(&credential, &state)
+            .unwrap()
+    }
+
+    /// Answer `navigator.credentials.create()` options with a new credential.
+    pub fn create(&mut self, options: &Value, origin: &str) -> Value {
+        let challenge = options["publicKey"]["challenge"].as_str().unwrap();
+        let client_data = client_data("webauthn.create", challenge, origin);
+        let point = self.key.verifying_key().to_sec1_point(false);
+        let xy = &point.as_bytes()[1..];
+        let cose = cbor_map(vec![
+            (cbor_int(1), cbor_int(2)),  // kty: EC2
+            (cbor_int(3), cbor_int(-7)), // alg: ES256
+            (cbor_int(-1), cbor_int(1)), // crv: P-256
+            (cbor_int(-2), cbor_bytes(&xy[..32])),
+            (cbor_int(-3), cbor_bytes(&xy[32..])),
+        ]);
+        let mut auth_data = self.auth_data(0x45); // user present, verified, attested data
+        auth_data.extend_from_slice(&[0u8; 16]); // AAGUID
+        auth_data.extend_from_slice(&u16::try_from(self.cred_id.len()).unwrap().to_be_bytes());
+        auth_data.extend_from_slice(&self.cred_id);
+        auth_data.extend_from_slice(&serde_cbor_2::to_vec(&cose).unwrap());
+        let attestation = cbor_map(vec![
+            (cbor_text("fmt"), cbor_text("none")),
+            (cbor_text("attStmt"), cbor_map(vec![])),
+            (cbor_text("authData"), cbor_bytes(&auth_data)),
+        ]);
+        json!({
+            "id": b64url(&self.cred_id),
+            "rawId": b64url(&self.cred_id),
+            "type": "public-key",
+            "extensions": {},
+            "response": {
+                "attestationObject": b64url(&serde_cbor_2::to_vec(&attestation).unwrap()),
+                "clientDataJSON": b64url(&client_data),
+            },
+        })
+    }
+
+    /// Answer `navigator.credentials.get()` options by signing the challenge.
+    pub fn get(&mut self, options: &Value, origin: &str) -> Value {
+        let challenge = options["publicKey"]["challenge"].as_str().unwrap();
+        let client_data = client_data("webauthn.get", challenge, origin);
+        let auth_data = self.auth_data(0x05); // user present and verified
+        let mut signed = auth_data.clone();
+        signed.extend_from_slice(&Sha256::digest(&client_data));
+        let signature: DerSignature = self.key.sign(&signed);
+        json!({
+            "id": b64url(&self.cred_id),
+            "rawId": b64url(&self.cred_id),
+            "type": "public-key",
+            "extensions": {},
+            "response": {
+                "authenticatorData": b64url(&auth_data),
+                "clientDataJSON": b64url(&client_data),
+                "signature": b64url(signature.as_bytes()),
+                "userHandle": null,
+            },
+        })
+    }
+
+    fn auth_data(&mut self, flags: u8) -> Vec<u8> {
+        self.counter += 1;
+        let mut data = Sha256::digest(self.rp_id.as_bytes()).to_vec();
+        data.push(flags);
+        data.extend_from_slice(&self.counter.to_be_bytes());
+        data
+    }
+}
+
+/// Add a software passkey for the login site straight to the database, as if it had
+/// been registered on the admin site.
+pub async fn add_passkey(app: &TestApp, name: &str) -> SoftPasskey {
+    let cfg = &app.state.cfg;
+    let mut key = SoftPasskey::new(&cfg.rp_id);
+    let passkey = key.register(
+        &app.state.webauthn,
+        cfg.origin.as_str().trim_end_matches('/'),
+    );
+    crate::db::insert_passkey(app.db(), name, &passkey)
+        .await
+        .unwrap();
+    key
+}
+
+fn client_data(kind: &str, challenge: &str, origin: &str) -> Vec<u8> {
+    json!({ "type": kind, "challenge": challenge, "origin": origin, "crossOrigin": false })
+        .to_string()
+        .into_bytes()
+}
+
+type Cbor = serde_cbor_2::Value;
+
+fn cbor_int(n: i64) -> Cbor {
+    Cbor::Integer(n.into())
+}
+
+fn cbor_text(s: &str) -> Cbor {
+    Cbor::Text(s.to_owned())
+}
+
+fn cbor_bytes(b: &[u8]) -> Cbor {
+    Cbor::Bytes(b.to_vec())
+}
+
+fn cbor_map(entries: Vec<(Cbor, Cbor)>) -> Cbor {
+    Cbor::Map(entries.into_iter().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn soft_passkey_registers_and_signs_in() {
+        let app = TestApp::new().await;
+        let mut key = add_passkey(&app, "laptop").await;
+        let start = send(&app.login, post_json("/login/start", &json!({}), &[])).await;
+        assert_eq!(start.status, StatusCode::OK);
+        let start = start.json();
+        let credential = key.get(&start["options"], "https://auth.example.com");
+        let finish = send(
+            &app.login,
+            post_json(
+                "/login/finish",
+                &json!({ "id": start["id"], "credential": credential }),
+                &[],
+            ),
+        )
+        .await;
+        assert_eq!(
+            finish.status,
+            StatusCode::OK,
+            "{}",
+            String::from_utf8_lossy(&finish.body)
+        );
+        assert!(finish.cookie("tessera_session").is_some());
+    }
+}
