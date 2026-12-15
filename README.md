@@ -21,6 +21,7 @@ cargo run -- --dev serve
 | `TESSERA_RP_ID` | `localhost` | `example.com` |
 | `TESSERA_ORIGIN` | `http://localhost:7000` | `https://auth.example.com` |
 | `TESSERA_COOKIE_DOMAIN` | unset | `example.com` |
+| `TESSERA_APPS` | unset | `https://notes.example.com` (comma-separated); the only sites a session opens |
 | `TESSERA_ADMIN_LISTEN` | `127.0.0.1:7002` | same |
 | `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.example.com` |
 | `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
@@ -159,6 +160,7 @@ whois` of the server itself answers `tagged-devices`.
 }
 
 app.example.com {
+	# Listed in TESSERA_APPS.
 	import tessera
 	reverse_proxy 127.0.0.1:8001 {
 		# The session cookie opens every app; the app itself never needs it.
@@ -177,6 +179,10 @@ app.example.com {
   no public site proxies to. The login site on 7000 doesn't have them, so nobody on the
   internet can ask tessera to judge a cookie or token. Never point a site's
   `reverse_proxy` at 7001.
+
+- A session opens only the apps in `TESSERA_APPS`, and sign-in only ever returns to
+  those. Any other site behind `import tessera` refuses browsers with `403`; agent
+  tokens still work there, since each is made for one host.
 
 Signed in: the request goes through with `X-Tessera-User` set. Signed out: browsers are
 sent to the login page and come back afterwards; API clients get `401`.

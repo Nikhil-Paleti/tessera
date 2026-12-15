@@ -8,14 +8,16 @@ use crate::testing::{Reply, SoftPasskey, TestApp, add_passkey, get, post_json, s
 
 /// Caddy asking about a browser request to `app.example.com`.
 async fn verify(app: &TestApp, cookie: Option<&str>, extra: &[(&str, &str)]) -> Reply {
-    let mut headers = vec![
+    // Defaults, each unless `extra` sets it.
+    let mut headers: Vec<(&str, &str)> = [
         ("x-forwarded-proto", "https"),
         ("x-forwarded-host", "app.example.com"),
         ("x-forwarded-uri", "/notes?id=7"),
-    ];
-    if !extra.iter().any(|(name, _)| *name == "x-forwarded-method") {
-        headers.push(("x-forwarded-method", "GET"));
-    }
+        ("x-forwarded-method", "GET"),
+    ]
+    .into_iter()
+    .filter(|(name, _)| !extra.iter().any(|(n, _)| n == name))
+    .collect();
     if let Some(cookie) = cookie {
         headers.push(("cookie", cookie));
     }
@@ -49,6 +51,30 @@ async fn verify_is_not_on_the_login_site() {
         let res = send(&app.login, get(path, &headers)).await;
         assert_eq!(res.status, StatusCode::NOT_FOUND, "{path}");
         assert!(res.header("x-tessera-user").is_none(), "{path}");
+    }
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::OK
+    );
+}
+
+/// The session cookie reaches every host on the domain, but opens only the apps in
+/// TESSERA_APPS; others aren't sent to the login page either.
+#[tokio::test]
+async fn sessions_open_listed_apps_only() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let cookie = cookie.unwrap();
+    for host in ["blog.example.com", "example.com", "app.example.com:8443"] {
+        let res = verify(
+            &app,
+            Some(&cookie),
+            &[("x-forwarded-host", host), ("accept", "text/html")],
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN, "{host}");
+        assert!(res.header("x-tessera-user").is_none(), "{host}");
     }
     assert_eq!(
         verify(&app, Some(&cookie), &[]).await.status,

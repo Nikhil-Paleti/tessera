@@ -161,6 +161,13 @@ pub struct Config {
     )]
     pub oauth_loopback: bool,
 
+    /// The apps a browser session opens, as origins, e.g.
+    /// `https://notes.example.com,https://files.example.com`. Sign-in only ever
+    /// returns to these (or to the login site), and `/verify` refuses a session for
+    /// any other host. Agent tokens and MCP servers don't need to be listed.
+    #[arg(long, env = "TESSERA_APPS", value_delimiter = ',', global = true)]
+    pub apps: Vec<Url>,
+
     /// MCP servers that OAuth clients may get tokens for, as origins, e.g.
     /// `https://mcp.example.com`. Other apps never accept OAuth tokens.
     #[arg(
@@ -323,12 +330,28 @@ impl Config {
             self.origin.origin() != self.admin_origin.origin(),
             "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be different sites"
         );
-        anyhow::ensure!(
-            self.cookie_domain.is_some() && self.allows_return_to(&self.origin),
-            "TESSERA_COOKIE_DOMAIN must be set and cover TESSERA_ORIGIN"
-        );
         let domain = self.cookie_domain.as_deref().unwrap_or_default();
         let domain = domain.trim_start_matches('.');
+        let covered = |url: &Url| url.host_str().is_some_and(|host| on_domain(host, domain));
+        anyhow::ensure!(
+            self.cookie_domain.is_some() && covered(&self.origin),
+            "TESSERA_COOKIE_DOMAIN must be set and cover TESSERA_ORIGIN"
+        );
+        for app in &self.apps {
+            anyhow::ensure!(
+                app.scheme() == "https" && is_bare_origin(app),
+                "TESSERA_APPS: {app} must be an https origin like https://notes.example.com, \
+                 with no path"
+            );
+            anyhow::ensure!(
+                covered(app),
+                "TESSERA_APPS: {app} is outside TESSERA_COOKIE_DOMAIN, so the session can't reach it"
+            );
+            anyhow::ensure!(
+                app.origin() != self.origin.origin() && app.origin() != self.admin_origin.origin(),
+                "TESSERA_APPS: {app} is tessera's own site"
+            );
+        }
         // A bare top-level name or an address would hand the session to strangers' sites
         // (browsers refuse most of these anyway, so it would also just not work).
         anyhow::ensure!(
@@ -375,27 +398,37 @@ impl Config {
         self.origin.scheme() == "https"
     }
 
-    /// May the browser be sent to `url` after login? Same scheme as the origin, no
-    /// credentials in the URL, and a host on the cookie domain (or, in dev, the origin's host).
+    /// May the browser be sent to `url` after login? Only to the login site itself or
+    /// one of [`Config::apps`], and never a URL carrying credentials.
     pub fn allows_return_to(&self, url: &Url) -> bool {
-        let Some(host) = url.host_str() else {
-            return false;
-        };
-        let host_ok = match &self.cookie_domain {
-            Some(domain) => {
-                let domain = domain.trim_start_matches('.');
-                host == domain
-                    || host
-                        .strip_suffix(domain)
-                        .is_some_and(|sub| sub.ends_with('.'))
-            }
-            None => Some(host) == self.origin.host_str(),
-        };
-        host_ok
-            && url.scheme() == self.origin.scheme()
+        (url.origin() == self.origin.origin() || self.is_app(url))
             && url.username().is_empty()
             && url.password().is_none()
     }
+
+    /// Is `url` on one of [`Config::apps`]?
+    pub fn is_app(&self, url: &Url) -> bool {
+        let origin = url.origin();
+        origin.is_tuple() && self.apps.iter().any(|app| app.origin() == origin)
+    }
+}
+
+/// `host` is `domain` or one of its subdomains.
+fn on_domain(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|sub| sub.ends_with('.'))
+}
+
+/// Scheme, host and maybe a port: nothing a browser would treat as part of a page.
+fn is_bare_origin(url: &Url) -> bool {
+    url.host_str().is_some()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
 }
 
 /// The admin proxy key from the environment value or the key file, but not both.
@@ -458,6 +491,7 @@ impl Config {
             oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
             oauth_loopback: true,
             trusted_proxies: vec!["127.0.0.0/8".parse().unwrap(), "::1".parse().unwrap()],
+            apps: vec!["https://app.example.com".parse().unwrap()],
             mcp_resources: vec!["https://mcp.example.com".parse().unwrap()],
             tailscale: "/usr/bin/tailscale".into(),
             dev: false,
@@ -509,6 +543,17 @@ mod tests {
             cfg.check().is_err()
         };
         assert!(refused(|c| c.admin_origin = c.origin.clone()));
+        assert!(refused(
+            |c| c.apps = vec!["http://app.example.com".parse().unwrap()]
+        ));
+        assert!(refused(
+            |c| c.apps = vec!["https://app.example.com/x".parse().unwrap()]
+        ));
+        assert!(refused(
+            |c| c.apps = vec!["https://app.other.example".parse().unwrap()]
+        ));
+        assert!(refused(|c| c.apps = vec![c.origin.clone()]));
+        assert!(refused(|c| c.apps = vec![c.admin_origin.clone()]));
         assert!(refused(|c| c.listen = "0.0.0.0:7000".parse().unwrap()));
         assert!(refused(
             |c| c.verify_listen = "0.0.0.0:7001".parse().unwrap()

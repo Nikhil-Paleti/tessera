@@ -91,6 +91,11 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     if cfg.is_dev() {
         tracing::warn!("dev mode: anything on this machine can use the admin site");
     }
+    if cfg.apps.is_empty() {
+        tracing::warn!(
+            "TESSERA_APPS is empty: signing in opens no app (agent tokens and MCP still work)"
+        );
+    }
     tokio::spawn(sweep(state.db.clone()));
 
     tokio::try_join!(

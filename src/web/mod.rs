@@ -340,11 +340,15 @@ mod tests {
     }
 
     #[test]
-    fn next_allows_own_subdomains_only() {
+    fn next_allows_listed_apps_only() {
         let cfg = Config::for_tests_at("https://auth.example.com", Some("example.com"));
         let ok = |u: &str| safe_next(&cfg, Some(u)) == u;
         assert!(ok("https://app.example.com/notes?x=1"));
-        assert!(ok("https://example.com/"));
+        assert!(ok("https://auth.example.com/"));
+        // On the cookie domain but not an app: the apex site, a sibling, another port.
+        assert!(!ok("https://example.com/"));
+        assert!(!ok("https://blog.example.com/"));
+        assert!(!ok("https://app.example.com:8443/"));
         assert!(!ok("https://evil.example/"));
         assert!(!ok("https://evilexample.com/"));
         assert!(!ok("https://example.com.evil.example/"));
@@ -354,12 +358,14 @@ mod tests {
     }
 
     #[test]
-    fn next_in_dev_allows_origin_host_on_any_port() {
-        let cfg = Config::for_tests_at("http://localhost:7000", None);
+    fn next_in_dev_allows_listed_local_apps() {
+        let mut cfg = Config::for_tests_at("http://localhost:7000", None);
+        cfg.apps = vec!["http://localhost:8080".parse().unwrap()];
         assert_eq!(
             safe_next(&cfg, Some("http://localhost:8080/app")),
             "http://localhost:8080/app"
         );
+        assert_eq!(safe_next(&cfg, Some("http://localhost:8081/")), "/");
         assert_eq!(safe_next(&cfg, Some("http://127.0.0.1:8080/")), "/");
     }
 

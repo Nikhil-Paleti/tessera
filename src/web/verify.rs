@@ -5,7 +5,7 @@
 //!
 //! A request carrying `Authorization: Bearer …` is judged on that token alone:
 //! agent tokens anywhere, OAuth tokens only on MCP servers (`/verify/mcp`).
-//! Otherwise the session cookie decides. All four headers are always set, so a
+//! Otherwise the session cookie decides, on the apps in `TESSERA_APPS` only. All four headers are always set, so a
 //! client can never smuggle its own `X-Tessera-*` values through to the app.
 
 use std::fmt::Write as _;
@@ -29,6 +29,13 @@ pub async fn verify(
             Some(allowed) => Ok(allowed),
             None => Err(AppError::Unauthorized("invalid token")),
         };
+    }
+    // Sessions open only the apps in TESSERA_APPS: the cookie also reaches every other
+    // host on the domain, and none of those may use it.
+    if !original_url(&headers).is_some_and(|page| st.cfg.is_app(&page)) {
+        return Err(AppError::Forbidden(
+            "this site isn't one of tessera's apps (TESSERA_APPS)",
+        ));
     }
     if session::current(&st.db, &headers).await?.is_some() {
         if !same_site_write(&headers) {
