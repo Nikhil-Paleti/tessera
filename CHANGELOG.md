@@ -22,10 +22,9 @@
   0.15.1's design tokens and Geist font, follows the system's light or dark setting,
   and shows the logo on an app tile. The pages work the same; only the look changed.
   mica's files are a pinned copy under `static/mica`, served from `/static/mica/`.
-
 - `--dev` no longer lets anything on the machine into the admin site. It asks for a
-  passkey, as with `TESSERA_ADMIN_TAILSCALE=off`, so a localhost setup with ports
-  forwarded from other machines is safe to use for real. `--dev` with
+  passkey, as with `TESSERA_ADMIN_TAILSCALE=off`, so a program on the machine or a
+  port forwarded in from elsewhere can't use it without you. `--dev` with
   `TESSERA_ADMIN_TAILSCALE=on` is refused.
 
 ### Removed
