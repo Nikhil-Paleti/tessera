@@ -82,6 +82,25 @@ async fn tailscale<T: for<'de> Deserialize<'de>>(cfg: &Config, args: &[&str]) ->
     serde_json::from_slice(&out.stdout).ok()
 }
 
+/// At startup: wait up to 30 seconds for Tailscale to be up, so a server without it
+/// fails to start instead of answering every admin request with 403.
+pub async fn wait_for_tailscale(cfg: &Config) -> anyhow::Result<()> {
+    for attempt in 1..=10 {
+        if own_ips(cfg).await.is_some() {
+            return Ok(());
+        }
+        if attempt < 10 {
+            tracing::info!("waiting for Tailscale ({})", cfg.tailscale.display());
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+    }
+    anyhow::bail!(
+        "Tailscale is not running or not logged in ({} status). The admin site needs it; \
+         start tailscaled and run `tailscale up`, or use --dev on a laptop",
+        cfg.tailscale.display()
+    )
+}
+
 async fn whois(cfg: &Config, ip: IpAddr) -> Option<Whois> {
     tailscale(cfg, &["whois", "--json", &ip.to_string()]).await
 }
@@ -93,7 +112,7 @@ async fn own_ips(cfg: &Config) -> Option<&'static Vec<IpAddr>> {
         let status: Status = tailscale(cfg, &["status", "--json", "--peers=false"])
             .await
             .ok_or(())?;
-        Ok::<_, ()>(status.self_node.tailscale_ips)
+        status.running_ips().ok_or(())
     })
     .await
     .ok()
@@ -121,8 +140,18 @@ struct Profile {
 
 #[derive(Deserialize)]
 struct Status {
+    #[serde(rename = "BackendState", default)]
+    backend_state: String,
     #[serde(rename = "Self")]
     self_node: SelfNode,
+}
+
+impl Status {
+    /// This node's addresses, or `None` while logged out or still starting.
+    fn running_ips(self) -> Option<Vec<IpAddr>> {
+        let ips = self.self_node.tailscale_ips;
+        (self.backend_state == "Running" && !ips.is_empty()).then_some(ips)
+    }
 }
 
 #[derive(Deserialize)]
@@ -136,6 +165,23 @@ struct SelfNode {
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
+
+    #[test]
+    fn only_a_running_tailscale_counts() {
+        let status = |json: &str| serde_json::from_str::<Status>(json).unwrap().running_ips();
+        assert_eq!(
+            status(r#"{"BackendState":"Running","Self":{"TailscaleIPs":["100.64.0.1"]}}"#),
+            Some(vec!["100.64.0.1".parse().unwrap()])
+        );
+        assert_eq!(
+            status(r#"{"BackendState":"NeedsLogin","Self":{"TailscaleIPs":[]}}"#),
+            None
+        );
+        assert_eq!(
+            status(r#"{"BackendState":"Running","Self":{"TailscaleIPs":[]}}"#),
+            None
+        );
+    }
 
     fn caddy_headers(key: &str) -> HeaderMap {
         let mut h = HeaderMap::new();

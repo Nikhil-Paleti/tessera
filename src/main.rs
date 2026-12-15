@@ -74,6 +74,9 @@ async fn passkeys(db: &SqlitePool, action: PasskeyAction) -> anyhow::Result<()> 
 
 async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     cfg.check()?;
+    if !cfg.is_dev() {
+        admin::wait_for_tailscale(&cfg).await?;
+    }
     // One per site, so a passkey prompt made on one can't be used on the other.
     let webauthn = WebauthnBuilder::new(&cfg.rp_id, &cfg.origin)
         .context("TESSERA_ORIGIN must be on TESSERA_RP_ID or one of its subdomains")?

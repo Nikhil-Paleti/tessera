@@ -21,8 +21,36 @@ pub async fn open(path: &Path, create: bool) -> anyhow::Result<SqlitePool> {
         .connect_with(opts)
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
+    restrict_permissions(path);
     Ok(pool)
 }
+
+/// The database holds session and token hashes and the audit log: only tessera's own
+/// user should read it. Tightens the file and its WAL files to 0600 if they are wider.
+#[cfg(unix)]
+fn restrict_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut files = vec![path.to_path_buf()];
+    for suffix in ["-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        files.push(name.into());
+    }
+    for file in files {
+        let Ok(meta) = std::fs::metadata(&file) else {
+            continue;
+        };
+        if meta.permissions().mode() & 0o077 != 0 {
+            match std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)) {
+                Ok(()) => tracing::info!("made {} readable by its owner only", file.display()),
+                Err(e) => tracing::warn!("{} is readable by others: {e}", file.display()),
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn restrict_permissions(_path: &Path) {}
 
 pub struct StoredPasskey {
     pub id: i64,
@@ -120,4 +148,26 @@ pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Optio
         tracing::warn!("audit write failed: {e}");
     }
     tracing::info!(event, detail, ip, "audit");
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn database_is_owner_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "tessera-db-{}-{}",
+            std::process::id(),
+            crate::crypto::random_token()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("t.db");
+        super::open(&path, true).await.unwrap().close().await;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        super::open(&path, false).await.unwrap().close().await;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(mode & 0o777, 0o600);
+    }
 }

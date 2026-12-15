@@ -9,6 +9,7 @@ mod passkeys;
 mod tokens;
 
 pub use confirm::Confirmations;
+pub use identity::wait_for_tailscale;
 pub use passkeys::Enrolling;
 
 use std::net::SocketAddr;

@@ -236,19 +236,39 @@ impl Config {
             "TESSERA_LISTEN and TESSERA_ADMIN_LISTEN must be loopback; Caddy sits in front"
         );
         anyhow::ensure!(
+            self.origin.origin() != self.admin_origin.origin(),
+            "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be different sites"
+        );
+        anyhow::ensure!(
             self.cookie_domain.is_some() && self.allows_return_to(&self.origin),
             "TESSERA_COOKIE_DOMAIN must be set and cover TESSERA_ORIGIN"
+        );
+        let domain = self.cookie_domain.as_deref().unwrap_or_default();
+        let domain = domain.trim_start_matches('.');
+        // A bare top-level name or an address would hand the session to strangers' sites
+        // (browsers refuse most of these anyway, so it would also just not work).
+        anyhow::ensure!(
+            domain.contains('.')
+                && domain.parse::<std::net::IpAddr>().is_err()
+                && domain
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-'),
+            "TESSERA_COOKIE_DOMAIN must be a lowercase domain you own, like example.com"
         );
         anyhow::ensure!(
             self.mcp_resources.iter().all(|u| u.scheme() == "https"),
             "TESSERA_MCP_RESOURCES must be https"
         );
-        anyhow::ensure!(
-            self.oauth_redirects
-                .iter()
-                .all(|u| u.starts_with("https://")),
-            "TESSERA_OAUTH_REDIRECTS must be https"
-        );
+        for uri in &self.oauth_redirects {
+            anyhow::ensure!(
+                Url::parse(uri).is_ok_and(|u| u.scheme() == "https"
+                    && u.host_str().is_some()
+                    && u.fragment().is_none()
+                    && u.username().is_empty()
+                    && u.password().is_none()),
+                "TESSERA_OAUTH_REDIRECTS: {uri} must be a full https URL with no #fragment"
+            );
+        }
         anyhow::ensure!(
             self.tailscale.is_absolute(),
             "TESSERA_TAILSCALE must be an absolute path"
@@ -376,6 +396,30 @@ mod tests {
         #[cfg(not(unix))]
         let _ = mode;
         KeyFile(path)
+    }
+
+    #[test]
+    fn test_settings_pass_the_check() {
+        Config::for_tests().check().unwrap();
+    }
+
+    #[test]
+    fn check_refuses_weak_settings() {
+        let refused = |change: fn(&mut Config)| {
+            let mut cfg = Config::for_tests();
+            change(&mut cfg);
+            cfg.check().is_err()
+        };
+        assert!(refused(|c| c.admin_origin = c.origin.clone()));
+        assert!(refused(|c| c.cookie_domain = Some("com".into())));
+        assert!(refused(|c| c.cookie_domain = Some("Example.com".into())));
+        assert!(refused(|c| c.oauth_redirects = vec!["https://".into()]));
+        assert!(refused(|c| {
+            c.oauth_redirects = vec!["https://a.example/cb#x".into()];
+        }));
+        assert!(refused(|c| {
+            c.oauth_redirects = vec!["http://a.example/cb".into()];
+        }));
     }
 
     #[test]
