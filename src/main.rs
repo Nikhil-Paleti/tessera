@@ -5,6 +5,7 @@ mod db;
 mod error;
 mod oauth;
 mod pending;
+mod ratelimit;
 mod session;
 mod tokens;
 mod web;
@@ -96,6 +97,7 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         enrollments: pending::Pending::new(),
         admin_checks: pending::Pending::new(),
         confirmations: admin::Confirmations::new(),
+        limits: ratelimit::RateLimit::new(ratelimit::PER_MINUTE),
     });
     if cfg.is_dev() {
         tracing::warn!("dev mode: anything on this machine can use the admin site");

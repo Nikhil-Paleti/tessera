@@ -31,16 +31,30 @@ pub struct AppState {
     pub enrollments: Pending<crate::admin::Enrolling>,
     pub admin_checks: Pending<PasskeyAuthentication>,
     pub confirmations: crate::admin::Confirmations,
+    /// Requests per client to the routes in [`router`] that anyone may call.
+    pub limits: crate::ratelimit::RateLimit,
 }
 
 pub type SharedState = Arc<AppState>;
 
 pub fn router(state: SharedState) -> Router {
+    // Callable without signing in, and each costs a write or a passkey check.
+    let limited = Router::new()
+        .route("/login/start", post(login::start))
+        .route("/login/finish", post(login::finish))
+        .route("/oauth/register", post(oauth::register))
+        .route(
+            "/oauth/authorize",
+            get(oauth::authorize_page).post(oauth::authorize_decide),
+        )
+        .route("/oauth/token", post(oauth::token))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::ratelimit::limit,
+        ));
     let app = Router::new()
         .route("/", get(index))
         .route("/login", get(login::page))
-        .route("/login/start", post(login::start))
-        .route("/login/finish", post(login::finish))
         .route("/logout", post(logout))
         .route("/verify", get(verify::verify))
         .route("/verify/mcp", get(verify::verify_mcp))
@@ -57,12 +71,7 @@ pub fn router(state: SharedState) -> Router {
             "/.well-known/oauth-protected-resource/{*path}",
             get(oauth::resource_metadata),
         )
-        .route("/oauth/register", post(oauth::register))
-        .route(
-            "/oauth/authorize",
-            get(oauth::authorize_page).post(oauth::authorize_decide),
-        )
-        .route("/oauth/token", post(oauth::token))
+        .merge(limited)
         .merge(static_routes());
 
     let hsts = state.cfg.secure_cookies();
