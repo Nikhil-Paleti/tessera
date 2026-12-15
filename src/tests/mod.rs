@@ -2,4 +2,5 @@
 //! Caddy and browsers send them.
 
 mod agent_tokens;
+mod oauth;
 mod sign_in;

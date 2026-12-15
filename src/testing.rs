@@ -126,6 +126,19 @@ pub fn post_json(uri: &str, body: &Value, headers: &[(&str, &str)]) -> Request<B
     req.body(Body::from(body.to_string())).unwrap()
 }
 
+/// A form `POST` (`application/x-www-form-urlencoded`) with these headers.
+pub fn post_form(uri: &str, fields: &[(&str, &str)], headers: &[(&str, &str)]) -> Request<Body> {
+    let mut encoder = webauthn_rs::prelude::Url::parse("http://form/").unwrap();
+    encoder.query_pairs_mut().extend_pairs(fields);
+    let body = encoder.query().unwrap_or("").to_owned();
+    let mut req =
+        Request::post(uri).header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    req.body(Body::from(body)).unwrap()
+}
+
 /// A P-256 passkey held in memory, answering WebAuthn ceremonies the way a platform
 /// authenticator does (attestation "none", user verified).
 pub struct SoftPasskey {
