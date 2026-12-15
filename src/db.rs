@@ -124,7 +124,12 @@ pub async fn record_passkey_use(
 /// Failures anyone can cause (a bad sign-in) keep only their newest rows, so they can
 /// neither fill the disk nor push the owner's own history out of the log.
 const FAILURES_KEPT: i64 = 1_000;
-const FAILURES: [&str; 2] = ["login_failed", "confirm_failed"];
+const FAILURES: [&str; 3] = ["login_failed", "confirm_failed", "enroll_link_refused"];
+/// Keeps the newest `FAILURES_KEPT` rows of `FAILURES` (the same list, spelled out).
+const TRIM_FAILURES: &str = "DELETE FROM audit
+    WHERE event IN ('login_failed', 'confirm_failed', 'enroll_link_refused') AND id <
+    (SELECT id FROM audit WHERE event IN ('login_failed', 'confirm_failed', 'enroll_link_refused')
+     ORDER BY id DESC LIMIT 1 OFFSET ?)";
 
 /// The WebAuthn user handle for this install's passkeys. tessera has one user, so it
 /// is one value, picked at random the first time it is needed (installs from before
@@ -150,19 +155,48 @@ pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Optio
         .execute(db)
         .await;
     if res.is_ok() && FAILURES.contains(&event) {
-        res = sqlx::query(
-            "DELETE FROM audit WHERE event IN ('login_failed', 'confirm_failed') AND id <
-             (SELECT id FROM audit WHERE event IN ('login_failed', 'confirm_failed')
-              ORDER BY id DESC LIMIT 1 OFFSET ?)",
-        )
-        .bind(FAILURES_KEPT - 1)
-        .execute(db)
-        .await;
+        res = sqlx::query(TRIM_FAILURES)
+            .bind(FAILURES_KEPT - 1)
+            .execute(db)
+            .await;
     }
     if let Err(e) = res {
         tracing::warn!("audit write failed: {e}");
     }
     tracing::info!(event, detail, ip, "audit");
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+
+    #[test]
+    fn the_failure_list_and_its_sql_agree() {
+        for event in FAILURES {
+            assert_eq!(
+                TRIM_FAILURES.matches(&format!("'{event}'")).count(),
+                2,
+                "{event}"
+            );
+        }
+        assert_eq!(TRIM_FAILURES.matches('\'').count(), FAILURES.len() * 4);
+    }
+
+    #[tokio::test]
+    async fn failures_anyone_can_cause_keep_only_the_newest() {
+        let app = crate::testing::TestApp::new().await;
+        audit(app.db(), "login", Some("laptop"), None).await;
+        for event in FAILURES.iter().cycle().take(FAILURES_KEPT as usize + 50) {
+            audit(app.db(), event, None, Some("203.0.113.9")).await;
+        }
+        let (failures, logins): (i64, i64) =
+            sqlx::query_as("SELECT SUM(event != 'login'), SUM(event = 'login') FROM audit")
+                .fetch_one(app.db())
+                .await
+                .unwrap();
+        assert_eq!(failures, FAILURES_KEPT);
+        assert_eq!(logins, 1);
+    }
 }
 
 #[cfg(all(test, unix))]
