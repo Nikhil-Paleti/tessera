@@ -431,7 +431,7 @@ impl Config {
     /// May a site of tessera's, or an app behind it, live at `url`? https always; with
     /// `--dev`, plain http too, but only on a `.localhost` name, which browsers keep on
     /// this machine and treat as secure.
-    fn serves(&self, url: &Url) -> bool {
+    pub fn serves(&self, url: &Url) -> bool {
         url.scheme() == "https"
             || (self.dev && url.scheme() == "http" && url.host_str().is_some_and(is_localhost_name))
     }

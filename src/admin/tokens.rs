@@ -38,18 +38,20 @@ pub async fn create(
 ) -> Result<Json<Value>, AppError> {
     super::confirm::require(&st, &headers).await?;
     let name = req.name.trim();
-    let app = req.app.trim().to_ascii_lowercase();
+
     // The name goes into a response header, which can't hold control characters.
     if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
         return Err(AppError::BadRequest(
             "name must be 1 to 64 characters, without control characters",
         ));
     }
-    if !tokens::valid_app(&app) {
-        return Err(AppError::BadRequest(
-            "app must be a host name, e.g. app.example.com",
-        ));
-    }
+    let Some(app) = tokens::app_origin(&st.cfg, &req.app) else {
+        return Err(AppError::BadRequest(if st.cfg.is_dev() {
+            "app must be an address like http://notes.tessera.localhost:8080 or https://notes.example.com"
+        } else {
+            "app must be an https address like https://notes.example.com, or just notes.example.com"
+        }));
+    };
     if !matches!(req.scope.as_str(), "read" | "read-write") {
         return Err(AppError::BadRequest("scope must be read or read-write"));
     }

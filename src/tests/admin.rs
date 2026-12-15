@@ -156,7 +156,7 @@ async fn new_tokens_need_a_fresh_passkey() {
             .any(|(e, d)| e == "admin_confirmed" && d.as_deref() == Some("laptop"))
     );
     assert!(events.iter().any(|(e, d)| e == "token_created"
-        && d.as_deref() == Some("ci for app.example.com, read (by owner@example.com)")));
+        && d.as_deref() == Some("ci for https://app.example.com, read (by owner@example.com)")));
 
     // The secret is shown once and never stored or listed.
     let (_, listed) = overview(&app, OWNER_IP, &[]).await;
@@ -396,6 +396,7 @@ async fn signing_out_everywhere_and_revoking_need_no_confirmation() {
                     "/verify",
                     &[
                         ("authorization", &bearer),
+                        ("x-forwarded-proto", "https"),
                         ("x-forwarded-host", "app.example.com"),
                         ("x-forwarded-method", "GET"),
                     ],

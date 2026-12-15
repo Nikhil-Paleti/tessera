@@ -109,7 +109,7 @@ app.example.com {
   removing the passkey, ends every app's cookie too.
 - A session opens only the apps in `TESSERA_APPS`, and sign-in only ever returns to
   those. Any other site behind `import tessera` refuses browsers with `403`; agent
-  tokens still work there, since each is made for one host.
+  tokens still work there, since each is made for one app's address.
 
 Signed in: the request goes through with `X-Tessera-User` set. Signed out: browsers are
 sent to the login page and come back afterwards; API clients get `401`.
@@ -128,8 +128,12 @@ Agents (n8n, scripts) send a token made on the admin site:
 Authorization: Bearer tsr_…
 ```
 
-A token works for one app only (its host name), is `read` (GET/HEAD/OPTIONS) or
-`read-write`, and stops working the moment it is revoked.
+A token works for one app only: its origin, meaning scheme, host name and port
+(`https://app.example.com`, or `https://app.example.com:8443`, a different app). Typing
+just `app.example.com` on the admin site means `https://app.example.com`. A token is
+`read` (GET/HEAD/OPTIONS) or `read-write`, and stops working the moment it is revoked.
+tessera reads the app's origin from Caddy's `X-Forwarded-Proto` and `X-Forwarded-Host`,
+which Caddy sets itself.
 
 ## MCP servers (Claude connectors)
 

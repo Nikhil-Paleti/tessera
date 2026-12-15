@@ -37,6 +37,12 @@
   port forwarded in from elsewhere can't use it without you. `--dev` with
   `TESSERA_ADMIN_TAILSCALE=on` is refused.
 
+- An agent token is now for one app's full address, port included:
+  `https://app.example.com` and `https://app.example.com:8443` are different apps, and
+  so are `http` and `https`. On the admin site, `app.example.com` still works and means
+  `https://app.example.com`. Tokens made before this are for `https://<their host>` on
+  the default port only.
+
 ### Removed
 
 - The Inter font and `/static/inter.woff2`; pages use mica's Geist instead.
@@ -68,6 +74,10 @@
 - With `--dev`: add your first passkey with `tessera --dev setup --name <device>` and
   open the link; the admin site then asks for it. Unset `TESSERA_ADMIN_TAILSCALE` if
   you had set it to `on`.
+- Agent tokens: nothing to do if your apps are on https at the default port, which is
+  how Caddy serves them. A token used on another port or over plain http stops working;
+  make a new one on the admin site with the app's full address (for example
+  `https://app.example.com:8443`). No database migration.
 - Point an app's sign-out link at `https://<login site>/logout`,
   for slate `SLATE_SIGN_OUT_URL=https://<login site>/logout?next=https://<slate>/`.
 

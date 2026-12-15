@@ -60,7 +60,7 @@
     </section>
 
     <section class="sec">
-      <div><h2>Agent tokens</h2><p class="note">For n8n and scripts. Each token works for one app only.</p></div>
+      <div><h2>Agent tokens</h2><p class="note">For n8n and scripts. Each token works for one app only, at the exact address you give: scheme, name and port.</p></div>
       <div class="card">
         <div class="list" id="tokens"></div>
         <div class="row" id="token-prompt">
@@ -69,7 +69,7 @@
         </div>
         <form id="token-form" hidden>
           <div class="field"><label class="l" for="token-name">Name</label><input id="token-name" maxlength="64" placeholder="e.g. n8n morning summary" required></div>
-          <div class="field"><label class="l" for="token-app">App</label><input id="token-app" placeholder="e.g. app.example.com" required></div>
+          <div class="field"><label class="l" for="token-app">App</label><input id="token-app" placeholder="e.g. https://app.example.com" required></div>
           <div class="field"><span class="l" id="access-label">Access</span>
             <div class="seg" id="token-scope" role="group" aria-labelledby="access-label">
               <button type="button" data-value="read" aria-pressed="true">Read only</button>

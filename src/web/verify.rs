@@ -118,13 +118,19 @@ pub async fn verify_mcp(
         .into_response())
 }
 
-/// An agent token, bound to its host.
+/// An agent token, bound to its app's origin, port included.
 async fn agent_grant(
     st: &SharedState,
     headers: &HeaderMap,
     secret: &str,
 ) -> Result<Option<Response>, AppError> {
-    let grant = tokens::check(&st.db, secret, &app_host(headers), &app_method(headers)).await?;
+    let grant = tokens::check(
+        &st.db,
+        secret,
+        &tokens::request_origin(headers),
+        &app_method(headers),
+    )
+    .await?;
     Ok(grant.map(|g| allow(&st.cfg.user_name, "token", &g.name, &g.scope)))
 }
 
@@ -247,22 +253,6 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .ok()?
         .split_once(' ')?;
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
-}
-
-/// The app's host name, without a port.
-fn app_host(headers: &HeaderMap) -> String {
-    let host = headers
-        .get("x-forwarded-host")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    // `[2001:db8::1]:443` keeps its brackets; only a port after the last `]` goes.
-    let without_port = match host.strip_prefix('[') {
-        Some(rest) => rest
-            .split_once(']')
-            .map_or(host, |(ip, _)| &host[..ip.len() + 2]),
-        None => host.rsplit_once(':').map_or(host, |(h, _)| h),
-    };
-    without_port.to_ascii_lowercase()
 }
 
 /// The app request's method. Unknown counts as a write, so `read` tokens fail safe.
@@ -484,22 +474,11 @@ mod tests {
     }
 
     #[test]
-    fn reads_app_host_method_and_bearer() {
+    fn reads_app_method_and_bearer() {
         let h = headers(&[
-            ("x-forwarded-host", "App.example.com:443"),
             ("x-forwarded-method", "DELETE"),
             ("authorization", "Bearer tsr_abc"),
         ]);
-        assert_eq!(app_host(&h), "app.example.com");
-        for (host, want) in [
-            ("[2001:DB8::1]:8443", "[2001:db8::1]"),
-            ("[2001:db8::1]", "[2001:db8::1]"),
-            ("app.example.com", "app.example.com"),
-        ] {
-            let mut h = HeaderMap::new();
-            h.insert("x-forwarded-host", HeaderValue::from_static(host));
-            assert_eq!(app_host(&h), want, "{host}");
-        }
         assert_eq!(app_method(&h), Method::DELETE);
         assert_eq!(bearer(&h), Some("tsr_abc"));
         assert_eq!(app_method(&HeaderMap::new()), Method::POST);
