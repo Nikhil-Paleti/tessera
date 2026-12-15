@@ -42,6 +42,9 @@ const EVENTS = {
   connection_allowed: "App connected",
   connection_revoked: "App disconnected",
   admin_confirmed: "Confirmed with passkey",
+  admin_signed_in: "Signed in to the admin site",
+  admin_sign_in_failed: "Admin sign-in failed",
+  admin_signed_out: "Signed out of the admin site",
   confirm_failed: "Passkey confirmation failed",
   enroll_link_made: "Passkey link made on the server",
   enroll_link_claimed: "Passkey link opened",
@@ -91,13 +94,51 @@ async function confirmThen(question, action) {
     await action();
     await refresh();
   } catch (err) {
-    setStatus(explain(err), true);
+    failed(err);
   }
+}
+
+// Without Tailscale, the admin site needs a passkey sign-in, which lasts 10 minutes.
+// When it runs out, any request says so, and the page asks to sign in again.
+function showSignIn(asked) {
+  $("content").hidden = true;
+  $("me").hidden = true;
+  $("signin").hidden = false;
+  setStatus(asked ? "" : "Your admin sign-in ran out. Sign in again to carry on.");
+}
+
+function failed(err) {
+  if (err && err.message === "sign_in_required") showSignIn(false);
+  else setStatus(explain(err), true);
+}
+
+async function signIn() {
+  requirePasskeys();
+  setStatus("Waiting for your passkey…");
+  const { id, options } = await postJSON("/api/signin/start", {});
+  const pk = options.publicKey;
+  pk.challenge = b64url.decode(pk.challenge);
+  decodeCredentialList(pk.allowCredentials);
+  const cred = await navigator.credentials.get({ publicKey: pk });
+  await postJSON("/api/signin/finish", { id, credential: credentialToJSON(cred) });
+  setStatus("");
+  await refresh();
+}
+
+async function signOut() {
+  await postJSON("/api/signout", {});
+  showSignIn(true);
+  setStatus("Signed out of the admin site.");
 }
 
 async function refresh() {
   const data = await send("GET", "/api/overview");
+  $("signin").hidden = true;
+  $("content").hidden = false;
+  $("me").hidden = false;
   $("me").title = `Signed in as ${data.me}`;
+  $("me-text").textContent = data.via === "tailscale" ? "On your tailnet" : `Signed in with ${data.me.replace(/^passkey /, "")}`;
+  $("signout").hidden = data.via === "tailscale";
 
   fill("passkeys", data.passkeys.map((p) =>
     row(
@@ -227,8 +268,18 @@ $("new-token-copy").addEventListener("click", async (event) => {
   await navigator.clipboard.writeText($("new-token-value").textContent);
   event.target.textContent = "Copied";
 });
+$("signout").addEventListener("click", () => signOut().catch(failed));
 $("end-all").addEventListener("click", () =>
   confirmThen("Sign out every browser, this one too?", () => send("DELETE", "/api/sessions")));
-wire("add", addPasskey);
-wire("token-create", createToken);
-refresh().catch((err) => setStatus(explain(err), true));
+// A form action that, if the admin sign-in ran out, shows the sign-in instead.
+const guarded = (action) => () => action().catch((err) => {
+  if (err.message !== "sign_in_required") throw err;
+  showSignIn(false);
+});
+wire("signin-go", signIn);
+wire("add", guarded(addPasskey));
+wire("token-create", guarded(createToken));
+refresh().catch((err) => {
+  if (err.message === "sign_in_required") showSignIn(true);
+  else setStatus(explain(err), true);
+});

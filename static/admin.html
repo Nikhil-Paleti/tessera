@@ -14,7 +14,7 @@
   <header class="top">
     <div class="wrap bar">
       <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
-      <div class="who" id="me"><span class="dot" aria-hidden="true"></span>On your tailnet</div>
+      <div class="who" id="me" hidden><span class="dot" aria-hidden="true"></span><span id="me-text"></span><button class="ghost" id="signout" type="button" hidden>Sign out</button></div>
     </div>
   </header>
 
@@ -22,6 +22,18 @@
     <h1>Admin</h1>
     <p class="lead">Who can get in, and how.</p>
     <p id="status" role="status"></p>
+
+    <section class="sec" id="signin" hidden>
+      <div><h2>Sign in</h2><p class="note">With one of your passkeys. It lasts 10 minutes.</p></div>
+      <div class="card">
+        <form class="row">
+          <div class="grow s">Use a passkey you already sign in to your apps with.</div>
+          <button class="btn" id="signin-go" type="submit">Sign in with a passkey</button>
+        </form>
+      </div>
+    </section>
+
+    <div id="content" hidden>
 
     <section class="sec">
       <div><h2>Passkeys</h2><p class="note">Devices that can sign you in. Adding one asks that device to make it.</p></div>
@@ -99,6 +111,7 @@
         </div>
       </div>
     </section>
+    </div>
   </main>
 </body>
 </html>

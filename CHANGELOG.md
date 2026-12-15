@@ -12,6 +12,9 @@
   whenever `TESSERA_ADMIN_LOGIN` is set, so an upgrade changes nothing.
 - Signing out of the login site, or "sign out everywhere" on the admin site, also ends
   admin-site sign-ins.
+- The admin page asks for a passkey when the admin site isn't on Tailscale, shows which
+  passkey you signed in with, and has a Sign out button. When the 10 minutes run out,
+  it asks again.
 
 ### Fixed
 

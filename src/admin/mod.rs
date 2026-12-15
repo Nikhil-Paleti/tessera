@@ -172,6 +172,8 @@ struct AuditRow {
 #[derive(Serialize)]
 struct Overview {
     me: String,
+    /// How this browser got in: "tailscale", or "passkey" (it can sign out).
+    via: &'static str,
     passkeys: Vec<PasskeyRow>,
     sessions: Vec<SessionRow>,
     tokens: Vec<TokenRow>,
@@ -210,8 +212,14 @@ async fn overview(
     let audit = sqlx::query_as("SELECT at, event, detail, ip FROM audit ORDER BY id DESC LIMIT 50")
         .fetch_all(&st.db)
         .await?;
+    let via = if st.cfg.admin_via_tailscale() {
+        "tailscale"
+    } else {
+        "passkey"
+    };
     Ok(Json(Overview {
         me,
+        via,
         passkeys,
         sessions,
         tokens,

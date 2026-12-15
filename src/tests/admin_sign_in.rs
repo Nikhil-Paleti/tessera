@@ -287,3 +287,34 @@ async fn with_tailscale_on_a_sign_in_cookie_is_not_enough() {
         StatusCode::FORBIDDEN
     );
 }
+
+/// The page shows how this browser got in, and offers sign-out only for a passkey.
+#[tokio::test]
+async fn the_overview_says_how_this_browser_got_in() {
+    let app = TestApp::with(off()).await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = admin_sign_in(&app, &mut key, PHONE_IP).await.unwrap();
+    let data = send(
+        &app.admin,
+        admin_request(
+            "GET",
+            "/api/overview",
+            None,
+            PHONE_IP,
+            &[("cookie", &cookie)],
+        ),
+    )
+    .await
+    .json();
+    assert_eq!(data["via"], "passkey");
+    assert_eq!(data["me"], "passkey laptop");
+
+    let app = TestApp::new().await;
+    let data = send(
+        &app.admin,
+        admin_request("GET", "/api/overview", None, OWNER_IP, &[]),
+    )
+    .await
+    .json();
+    assert_eq!(data["via"], "tailscale");
+}
