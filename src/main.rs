@@ -108,8 +108,10 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         admin::wait_for_tailscale(&cfg).await?;
     } else if cfg.is_dev() {
         tracing::info!(
-            "dev mode: the admin site asks for a passkey; add your first one with \
-             `tessera --dev setup --name <device>`"
+            "dev mode: sign in at {}login, admin site at {}; both ask for a passkey, \
+             add your first one with `tessera --dev setup --name <device>`",
+            cfg.origin,
+            cfg.admin_origin
         );
     } else {
         tracing::info!(

@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn next_allows_local_paths() {
-        let cfg = Config::for_tests_at("http://localhost:7000");
+        let cfg = Config::for_tests_at("http://tessera.localhost:7000");
         assert_eq!(safe_next(&cfg, Some("/notes?x=1")), "/notes?x=1");
         assert_eq!(safe_next(&cfg, None), "/");
         assert_eq!(safe_next(&cfg, Some("//evil.example")), "/");
@@ -431,14 +431,18 @@ mod tests {
 
     #[test]
     fn next_in_dev_allows_listed_local_apps() {
-        let mut cfg = Config::for_tests_at("http://localhost:7000");
-        cfg.apps = vec!["http://localhost:8080".parse().unwrap()];
+        let mut cfg = Config::for_tests_at("http://tessera.localhost:7000");
+        cfg.apps = vec!["http://slate.tessera.localhost:8080".parse().unwrap()];
         assert_eq!(
-            safe_next(&cfg, Some("http://localhost:8080/app")),
-            "http://localhost:8080/app"
+            safe_next(&cfg, Some("http://slate.tessera.localhost:8080/app")),
+            "http://slate.tessera.localhost:8080/app"
         );
-        assert_eq!(safe_next(&cfg, Some("http://localhost:8081/")), "/");
+        assert_eq!(
+            safe_next(&cfg, Some("http://slate.tessera.localhost:8081/")),
+            "/"
+        );
         assert_eq!(safe_next(&cfg, Some("http://127.0.0.1:8080/")), "/");
+        assert_eq!(safe_next(&cfg, Some("http://localhost:8080/")), "/");
     }
 
     #[test]

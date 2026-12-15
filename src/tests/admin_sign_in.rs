@@ -349,8 +349,12 @@ fn dev_always_uses_the_passkey_sign_in() {
 #[test]
 fn dev_refuses_tailscale_on() {
     let mut cfg = dev();
-    cfg.rp_id = "localhost".into();
-    assert!(cfg.check().is_ok());
+    cfg.rp_id = "tessera.localhost".into();
+    cfg.origin = "http://tessera.localhost:7000".parse().unwrap();
+    cfg.admin_origin = "http://admin.tessera.localhost:7002".parse().unwrap();
+    cfg.apps = vec!["http://slate.tessera.localhost:7443".parse().unwrap()];
+    cfg.mcp_resources.clear();
+    cfg.check().unwrap();
     cfg.admin_tailscale = Some(OnOff::On);
     let err = cfg.check().unwrap_err().to_string();
     assert!(err.contains("TESSERA_ADMIN_TAILSCALE"), "{err}");

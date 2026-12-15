@@ -5,5 +5,6 @@ mod admin;
 mod admin_sign_in;
 mod agent_tokens;
 mod enroll;
+mod local_names;
 mod oauth;
 mod sign_in;

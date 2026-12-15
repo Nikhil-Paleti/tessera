@@ -8,9 +8,9 @@ the same name, except secrets). The deploy example keeps them in
 
 | Variable | Default | What it is |
 |---|---|---|
-| `TESSERA_ORIGIN` | `http://localhost:7000` | Public origin of the login site, e.g. `https://auth.example.com`. |
-| `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | Public origin of the admin site, e.g. `https://admin.example.com`. Must differ from the login site. |
-| `TESSERA_RP_ID` | `localhost` | WebAuthn relying-party ID: your domain, e.g. `example.com`. Passkeys are bound to it, so changing it later makes every passkey stop working. |
+| `TESSERA_ORIGIN` | `http://tessera.localhost:7000` | Public origin of the login site, e.g. `https://auth.example.com`. |
+| `TESSERA_ADMIN_ORIGIN` | `http://admin.tessera.localhost:7002` | Public origin of the admin site, e.g. `https://admin.example.com`. Must differ from the login site. |
+| `TESSERA_RP_ID` | `tessera.localhost` | WebAuthn relying-party ID: your domain, e.g. `example.com`. With `--dev`, a name under `.localhost` that the login and admin names sit under. Passkeys are bound to it, so changing it later makes every passkey stop working. |
 | `TESSERA_LISTEN` | `127.0.0.1:7000` | Login site and OAuth endpoints. Caddy proxies the login site here. |
 | `TESSERA_VERIFY_LISTEN` | `127.0.0.1:7001` | `/verify` and `/verify/mcp`, for Caddy's `forward_auth` only. Never proxy a public site here. |
 | `TESSERA_ADMIN_LISTEN` | `127.0.0.1:7002` | Admin site. Caddy serves it on your Tailscale IP only. |
@@ -41,7 +41,7 @@ the same name, except secrets). The deploy example keeps them in
 |---|---|---|
 | `TESSERA_DB` | `tessera.db` | SQLite database file, e.g. `/var/lib/tessera/tessera.db`. Only `tessera serve` creates it; recovery commands refuse a missing file. |
 | `TESSERA_USER_NAME` | `owner` | Your name, sent to apps as `X-Tessera-User` and shown in the passkey picker. Plain ASCII. |
-| `TESSERA_DEV` | unset | `--dev`: local development. Passkeys on `localhost` and plain http. The admin site still asks for a passkey, the same as `TESSERA_ADMIN_TAILSCALE=off`, so a forwarded port on a shared machine opens nothing. Add your first passkey with `tessera --dev setup --name <device>`. |
+| `TESSERA_DEV` | unset | `--dev`: one machine with no DNS names. The sites live on `.localhost` names over plain http, and every other check works as on a server: separate names for the login site, the admin site and each app, loopback listeners, https for OAuth redirects. Plain `localhost` and IP addresses are refused, because every site on them would share cookies. The admin site still asks for a passkey, the same as `TESSERA_ADMIN_TAILSCALE=off`, so a forwarded port on a shared machine opens nothing. Add your first passkey with `tessera --dev setup --name <device>`. |
 | `RUST_LOG` | `tessera=info` | Log level, e.g. `tessera=debug`. tessera's own logs never hold secrets, cookies or tokens; keep other crates at `info`. |
 | `TESSERA_COOKIE_DOMAIN` | unset | No longer used: every cookie is host-only. tessera warns if it's set. |
 

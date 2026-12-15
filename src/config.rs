@@ -72,11 +72,12 @@ pub struct Config {
     #[arg(long, env = "TESSERA_DB", default_value = "tessera.db", global = true)]
     pub db: PathBuf,
 
-    /// WebAuthn relying-party ID. `localhost` for dev, `example.com` in prod.
+    /// WebAuthn relying-party ID: `example.com` on a server, a `.localhost` name such as
+    /// `tessera.localhost` with `--dev`.
     #[arg(
         long,
         env = "TESSERA_RP_ID",
-        default_value = "localhost",
+        default_value = "tessera.localhost",
         global = true
     )]
     pub rp_id: String,
@@ -85,7 +86,7 @@ pub struct Config {
     #[arg(
         long,
         env = "TESSERA_ORIGIN",
-        default_value = "http://localhost:7000",
+        default_value = "http://tessera.localhost:7000",
         global = true
     )]
     pub origin: Url,
@@ -107,7 +108,7 @@ pub struct Config {
     #[arg(
         long,
         env = "TESSERA_ADMIN_ORIGIN",
-        default_value = "http://localhost:7002",
+        default_value = "http://admin.tessera.localhost:7002",
         global = true
     )]
     pub admin_origin: Url,
@@ -199,8 +200,8 @@ pub struct Config {
     )]
     pub tailscale: PathBuf,
 
-    /// Local development: passkeys on `localhost` and plain http. The admin site still
-    /// asks for a passkey.
+    /// One machine with no DNS names: `.localhost` names over plain http. Everything
+    /// else, the admin site's passkey sign-in included, works as on a server.
     #[arg(long, env = "TESSERA_DEV", global = true)]
     pub dev: bool,
 
@@ -327,22 +328,25 @@ impl Config {
         );
         if self.dev {
             anyhow::ensure!(
-                self.rp_id == "localhost",
-                "--dev only works with TESSERA_RP_ID=localhost"
+                is_localhost_name(&self.rp_id),
+                "--dev needs TESSERA_RP_ID to be a name under .localhost, such as \
+                 tessera.localhost (browsers won't let pages on sub-names of plain \
+                 `localhost` use its passkeys)"
             );
             anyhow::ensure!(
                 self.admin_tailscale != Some(OnOff::On),
                 "--dev signs in to the admin site with a passkey: unset TESSERA_ADMIN_TAILSCALE"
             );
-            return Ok(());
+        } else {
+            anyhow::ensure!(
+                self.rp_id != "localhost" && !self.rp_id.ends_with(".localhost"),
+                "set TESSERA_RP_ID to your domain (or pass --dev to run on .localhost names)"
+            );
         }
         anyhow::ensure!(
-            self.rp_id != "localhost",
-            "set TESSERA_RP_ID (or pass --dev for local development)"
-        );
-        anyhow::ensure!(
-            self.origin.scheme() == "https" && self.admin_origin.scheme() == "https",
-            "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be https"
+            self.serves(&self.origin) && self.serves(&self.admin_origin),
+            "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be https{}",
+            self.http_note()
         );
         if self.admin_via_tailscale() {
             anyhow::ensure!(
@@ -379,9 +383,10 @@ impl Config {
         };
         for app in &self.apps {
             anyhow::ensure!(
-                app.scheme() == "https" && is_bare_origin(app),
+                self.serves(app) && is_bare_origin(app),
                 "TESSERA_APPS: {app} must be an https origin like https://notes.example.com, \
-                 with no path"
+                 with no path{}",
+                self.http_note()
             );
             anyhow::ensure!(
                 !own_host(app),
@@ -389,8 +394,9 @@ impl Config {
             );
         }
         anyhow::ensure!(
-            self.mcp_resources.iter().all(|u| u.scheme() == "https"),
-            "TESSERA_MCP_RESOURCES must be https"
+            self.mcp_resources.iter().all(|u| self.serves(u)),
+            "TESSERA_MCP_RESOURCES must be https{}",
+            self.http_note()
         );
         for uri in &self.mcp_resources {
             anyhow::ensure!(
@@ -422,6 +428,22 @@ impl Config {
         self.trusted_proxies.iter().any(|net| net.contains(ip))
     }
 
+    /// May a site of tessera's, or an app behind it, live at `url`? https always; with
+    /// `--dev`, plain http too, but only on a `.localhost` name, which browsers keep on
+    /// this machine and treat as secure.
+    fn serves(&self, url: &Url) -> bool {
+        url.scheme() == "https"
+            || (self.dev && url.scheme() == "http" && url.host_str().is_some_and(is_localhost_name))
+    }
+
+    fn http_note(&self) -> &'static str {
+        if self.dev {
+            " (or http on a .localhost name)"
+        } else {
+            ""
+        }
+    }
+
     pub fn secure_cookies(&self) -> bool {
         self.origin.scheme() == "https"
     }
@@ -439,6 +461,12 @@ impl Config {
         let origin = url.origin();
         origin.is_tuple() && self.apps.iter().any(|app| app.origin() == origin)
     }
+}
+
+/// `something.localhost`: a name browsers resolve to this machine on their own.
+fn is_localhost_name(host: &str) -> bool {
+    host.strip_suffix(".localhost")
+        .is_some_and(|name| !name.is_empty() && !name.starts_with('.') && !name.ends_with('.'))
 }
 
 /// Scheme, host and maybe a port: nothing a browser would treat as part of a page.
@@ -628,6 +656,88 @@ mod tests {
             c.oauth_redirects.clear();
             c.mcp_resources.clear();
         }));
+    }
+
+    /// `tessera --dev serve` with nothing else set.
+    fn dev_defaults() -> Config {
+        use clap::Parser;
+        let mut cli = Cli::try_parse_from(["tessera", "--dev", "serve"]).unwrap();
+        cli.config.prepare().unwrap();
+        cli.config
+    }
+
+    #[test]
+    fn dev_defaults_pass_the_check() {
+        let cfg = dev_defaults();
+        cfg.check().unwrap();
+        assert_eq!(cfg.rp_id, "tessera.localhost");
+        assert_eq!(cfg.origin.as_str(), "http://tessera.localhost:7000/");
+        assert_eq!(
+            cfg.admin_origin.as_str(),
+            "http://admin.tessera.localhost:7002/"
+        );
+        assert!(!cfg.secure_cookies());
+        // The same names without --dev are refused: a server needs its own domain.
+        let mut prod = cfg.clone();
+        prod.dev = false;
+        assert!(prod.check().is_err());
+    }
+
+    #[test]
+    fn dev_checks_like_production() {
+        let refused = |change: fn(&mut Config)| {
+            let mut cfg = dev_defaults();
+            change(&mut cfg);
+            cfg.check().is_err()
+        };
+        // Browsers refuse passkeys for plain `localhost` on its sub-names.
+        assert!(refused(|c| c.rp_id = "localhost".into()));
+        assert!(refused(|c| c.rp_id = ".localhost".into()));
+        // Plain http only on .localhost names, which browsers keep on this machine.
+        assert!(refused(
+            |c| c.origin = "http://127.0.0.1:7000".parse().unwrap()
+        ));
+        assert!(refused(
+            |c| c.origin = "http://localhost:7000".parse().unwrap()
+        ));
+        assert!(refused(
+            |c| c.apps = vec!["http://app.example.com:8080".parse().unwrap()]
+        ));
+        assert!(refused(
+            |c| c.apps = vec!["http://localhost:8080".parse().unwrap()]
+        ));
+        assert!(refused(
+            |c| c.mcp_resources = vec!["http://mcp.example.com".parse().unwrap()]
+        ));
+        // The checks --dev used to skip.
+        assert!(refused(
+            |c| c.admin_origin = "http://tessera.localhost:7002".parse().unwrap()
+        ));
+        assert!(refused(
+            |c| c.apps = vec!["http://tessera.localhost:8080".parse().unwrap()]
+        ));
+        assert!(refused(
+            |c| c.apps = vec!["http://slate.tessera.localhost:8080/x".parse().unwrap()]
+        ));
+        assert!(refused(|c| c.listen = "0.0.0.0:7000".parse().unwrap()));
+        assert!(refused(|c| {
+            c.oauth_redirects = vec!["http://a.example/cb".into()];
+        }));
+        assert!(refused(|c| c.admin_tailscale = Some(OnOff::On)));
+        // An app on its own .localhost name, over http, is fine.
+        assert!(!refused(|c| {
+            c.apps = vec!["http://slate.tessera.localhost:7443".parse().unwrap()];
+            c.mcp_resources = vec!["http://slate.tessera.localhost:7443/mcp".parse().unwrap()];
+        }));
+    }
+
+    #[test]
+    fn production_refuses_localhost_names() {
+        let mut cfg = Config::for_tests();
+        cfg.rp_id = "tessera.localhost".into();
+        cfg.origin = "https://tessera.localhost".parse().unwrap();
+        cfg.admin_origin = "https://admin.tessera.localhost".parse().unwrap();
+        assert!(cfg.check().is_err());
     }
 
     #[test]

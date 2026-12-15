@@ -30,8 +30,11 @@ cargo run -- --dev serve
 ```
 
 1. In a second terminal, run `cargo run -- --dev setup --name laptop` and open the link it prints.
-2. Add a passkey, then sign in with it at http://localhost:7000/login.
-3. The admin site is at http://localhost:7002 and asks for the same passkey.
+2. Add a passkey, then sign in with it at http://tessera.localhost:7000/login.
+3. The admin site is at http://admin.tessera.localhost:7002 and asks for the same passkey.
+
+Chrome, Edge and Firefox find `.localhost` names on their own. Safari needs them in
+`/etc/hosts`: see [docs/one-machine.md](docs/one-machine.md).
 
 ## Put it on a server
 

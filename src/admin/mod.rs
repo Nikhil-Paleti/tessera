@@ -306,13 +306,17 @@ mod tests {
     #[test]
     fn host_must_be_the_admin_name() {
         let prod: Url = "https://admin.example.com".parse().unwrap();
-        let dev: Url = "http://localhost:7002".parse().unwrap();
+        let dev: Url = "http://admin.tessera.localhost:7002".parse().unwrap();
         assert!(host_matches(
             &prod,
             &with(header::HOST, "admin.example.com")
         ));
         assert!(!host_matches(&prod, &with(header::HOST, "evil.example")));
-        assert!(host_matches(&dev, &with(header::HOST, "localhost:7002")));
+        assert!(host_matches(
+            &dev,
+            &with(header::HOST, "admin.tessera.localhost:7002")
+        ));
+        assert!(!host_matches(&dev, &with(header::HOST, "localhost:7002")));
         assert!(!host_matches(
             &dev,
             &with(header::HOST, "rebind.example:7002")

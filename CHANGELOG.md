@@ -24,6 +24,14 @@
   0.15.1's design tokens and Geist font, follows the system's light or dark setting,
   and shows the logo on an app tile. The pages work the same; only the look changed.
   mica's files are a pinned copy under `static/mica`, served from `/static/mica/`.
+- `--dev` now runs on `.localhost` names: the login site at
+  `http://tessera.localhost:7000`, the admin site at `http://admin.tessera.localhost:7002`
+  and passkeys for `tessera.localhost`. Each site and app has its own name, so their
+  cookies stay apart the way they do on a server. `--dev` also runs every check a
+  server does: separate names, loopback listeners, apps and MCP servers on their own
+  names, https OAuth redirects. Plain http is allowed only on `.localhost` names, and
+  `TESSERA_RP_ID=localhost` is refused, because browsers won't use a `localhost`
+  passkey on its sub-names.
 - `--dev` no longer lets anything on the machine into the admin site. It asks for a
   passkey, as with `TESSERA_ADMIN_TAILSCALE=off`, so a program on the machine or a
   port forwarded in from elsewhere can't use it without you. `--dev` with
@@ -50,6 +58,13 @@
   remove the `bind <tailscale IP>` line and the `header_up X-Tessera-Admin-Key` line
   and restart Caddy; point the admin site's DNS record at the server's public IP. You
   can then remove `TESSERA_ADMIN_LOGIN` and the admin proxy key.
+- With `--dev` on the old `localhost` defaults: the new defaults need no settings. If
+  you set `TESSERA_ORIGIN`, `TESSERA_ADMIN_ORIGIN`, `TESSERA_RP_ID` or `TESSERA_APPS`
+  to `localhost` addresses, change them to `.localhost` names (for example
+  `http://slate.tessera.localhost:7443`). Passkeys made for `localhost` stop working:
+  add a new one with `tessera --dev setup --name <device>`, and remove the old one on
+  the admin site. In Safari, add the names to `/etc/hosts` first (see
+  docs/one-machine.md).
 - With `--dev`: add your first passkey with `tessera --dev setup --name <device>` and
   open the link; the admin site then asks for it. Unset `TESSERA_ADMIN_TAILSCALE` if
   you had set it to `on`.
