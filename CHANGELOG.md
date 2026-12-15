@@ -1,0 +1,41 @@
+# Changelog
+
+## Unreleased
+
+The first public version. If you ran tessera before this, read "Upgrading" below.
+
+### Added
+
+- `tessera enroll`: a one-time, 15-minute link from the server adds a passkey, for the
+  first passkey and for getting back in after losing every device.
+- Each app in `TESSERA_APPS` gets its own host-only cookie through a one-time hand-off;
+  apps no longer need to share a domain.
+- Discoverable sign-in: no user name, and the login page never lists passkeys.
+- OAuth connections have a scope, `read` or `read-write`, like agent tokens.
+- Google Antigravity's OAuth callbacks are allowed by default, next to Claude's.
+- Rate limits on sign-in and OAuth endpoints; caps on tokens and OAuth approvals (one
+  year).
+- `deploy/` examples, a configuration reference, a threat model, and a security policy.
+
+### Changed
+
+- `/verify` and `/verify/mcp` moved to their own loopback listener,
+  `TESSERA_VERIFY_LISTEN` (default `127.0.0.1:7001`).
+- `X-Forwarded-For` is read only from `TESSERA_TRUSTED_PROXIES`, right to left.
+- The admin proxy key is read from the environment or a file only, never a flag.
+- tessera refuses to start without Tailscale or with unsafe settings.
+- Licensed under AGPL-3.0-only.
+
+### Removed
+
+- `TESSERA_COOKIE_DOMAIN`: every cookie is host-only now.
+
+### Upgrading
+
+1. Back up the database.
+2. Point Caddy's `forward_auth` at `127.0.0.1:7001` instead of 7000.
+3. List every app in `TESSERA_APPS`, remove `TESSERA_COOKIE_DOMAIN`, and change each
+   app's cookie strip line to the one in [`deploy/Caddyfile`](deploy/Caddyfile).
+4. Restart. Everyone is signed out once.
+5. A hardware security key added before this release may not sign in on its own:
+   remove it on the admin site and add it again. Phone and laptop passkeys keep working.
