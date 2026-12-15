@@ -248,6 +248,31 @@ pub async fn add_passkey(app: &TestApp, name: &str) -> SoftPasskey {
     key
 }
 
+/// Sign in on the login site with `key`, as the login page's script does. Returns the
+/// finish reply and the session cookie (`tessera_session=…`), if one was set.
+pub async fn sign_in(
+    app: &TestApp,
+    key: &mut SoftPasskey,
+    next: Option<&str>,
+) -> (Reply, Option<String>) {
+    let start = send(&app.login, post_json("/login/start", &json!({}), &[])).await;
+    assert_eq!(start.status, StatusCode::OK);
+    let start = start.json();
+    let origin = app.state.cfg.origin.origin().ascii_serialization();
+    let credential = key.get(&start["options"], &origin);
+    let finish = send(
+        &app.login,
+        post_json(
+            "/login/finish",
+            &json!({ "id": start["id"], "credential": credential, "next": next }),
+            &[],
+        ),
+    )
+    .await;
+    let cookie = finish.cookie("tessera_session");
+    (finish, cookie)
+}
+
 fn client_data(kind: &str, challenge: &str, origin: &str) -> Vec<u8> {
     json!({ "type": kind, "challenge": challenge, "origin": origin, "crossOrigin": false })
         .to_string()
@@ -280,25 +305,8 @@ mod tests {
     async fn soft_passkey_registers_and_signs_in() {
         let app = TestApp::new().await;
         let mut key = add_passkey(&app, "laptop").await;
-        let start = send(&app.login, post_json("/login/start", &json!({}), &[])).await;
-        assert_eq!(start.status, StatusCode::OK);
-        let start = start.json();
-        let credential = key.get(&start["options"], "https://auth.example.com");
-        let finish = send(
-            &app.login,
-            post_json(
-                "/login/finish",
-                &json!({ "id": start["id"], "credential": credential }),
-                &[],
-            ),
-        )
-        .await;
-        assert_eq!(
-            finish.status,
-            StatusCode::OK,
-            "{}",
-            String::from_utf8_lossy(&finish.body)
-        );
-        assert!(finish.cookie("tessera_session").is_some());
+        let (finish, cookie) = sign_in(&app, &mut key, None).await;
+        assert_eq!(finish.status, StatusCode::OK);
+        assert!(cookie.is_some());
     }
 }

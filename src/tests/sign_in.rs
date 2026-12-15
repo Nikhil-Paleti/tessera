@@ -1,0 +1,237 @@
+//! Browser sign-in with a passkey, the session cookie it sets, and what `/verify`
+//! does with that cookie.
+
+use axum::http::StatusCode;
+use serde_json::json;
+
+use crate::testing::{Reply, SoftPasskey, TestApp, add_passkey, get, post_json, send, sign_in};
+
+/// Caddy asking about a browser request to `app.example.com`.
+async fn verify(app: &TestApp, cookie: Option<&str>, extra: &[(&str, &str)]) -> Reply {
+    let mut headers = vec![
+        ("x-forwarded-proto", "https"),
+        ("x-forwarded-host", "app.example.com"),
+        ("x-forwarded-uri", "/notes?id=7"),
+    ];
+    if !extra.iter().any(|(name, _)| *name == "x-forwarded-method") {
+        headers.push(("x-forwarded-method", "GET"));
+    }
+    if let Some(cookie) = cookie {
+        headers.push(("cookie", cookie));
+    }
+    headers.extend_from_slice(extra);
+    send(&app.login, get("/verify", &headers)).await
+}
+
+async fn audit_events(app: &TestApp) -> Vec<String> {
+    sqlx::query_scalar("SELECT event FROM audit ORDER BY id")
+        .fetch_all(app.db())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn sign_in_sets_a_locked_down_cookie() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (finish, cookie) = sign_in(&app, &mut key, Some("https://app.example.com/notes")).await;
+    assert_eq!(finish.status, StatusCode::OK);
+    assert_eq!(finish.json()["redirect"], "https://app.example.com/notes");
+    assert!(cookie.is_some());
+    let set = finish.header("set-cookie").unwrap();
+    for part in [
+        "HttpOnly",
+        "Secure",
+        "SameSite=Lax",
+        "Domain=example.com",
+        "Path=/",
+    ] {
+        assert!(set.contains(part), "{part} missing from {set}");
+    }
+    assert_eq!(audit_events(&app).await, ["login"]);
+}
+
+#[tokio::test]
+async fn session_lets_the_browser_through() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let res = verify(&app, cookie.as_deref(), &[]).await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(res.header("x-tessera-user"), Some("owner"));
+    assert_eq!(res.header("x-tessera-via"), Some("session"));
+    assert_eq!(res.header("x-tessera-scope"), Some("read-write"));
+}
+
+#[tokio::test]
+async fn without_a_session_browsers_go_to_the_login_page() {
+    let app = TestApp::new().await;
+    let browser = verify(&app, None, &[("accept", "text/html")]).await;
+    assert!(browser.status.is_redirection());
+    assert_eq!(
+        browser.header("location"),
+        Some("https://auth.example.com/login?next=https%3A%2F%2Fapp.example.com%2Fnotes%3Fid%3D7")
+    );
+    let api = verify(&app, None, &[("accept", "application/json")]).await;
+    assert_eq!(api.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(api.header("x-tessera-user"), None);
+
+    let forged = verify(&app, Some("tessera_session=made-up"), &[]).await;
+    assert_eq!(forged.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn next_never_leaves_our_sites() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    for next in [
+        "https://evil.example/",
+        "https://example.com.evil.example/",
+        "http://app.example.com/",
+        "//evil.example",
+        "/\\evil.example",
+        "javascript:alert(1)",
+    ] {
+        let (finish, _) = sign_in(&app, &mut key, Some(next)).await;
+        assert_eq!(finish.json()["redirect"], "/", "{next}");
+    }
+}
+
+#[tokio::test]
+async fn a_signature_for_another_site_is_refused() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let start = send(&app.login, post_json("/login/start", &json!({}), &[]))
+        .await
+        .json();
+    // A phishing page relaying our challenge: the browser puts its own origin in.
+    let credential = key.get(&start["options"], "https://auth.example.com.evil.example");
+    let res = send(
+        &app.login,
+        post_json(
+            "/login/finish",
+            &json!({ "id": start["id"], "credential": credential }),
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    assert!(res.cookie("tessera_session").is_none());
+    assert_eq!(audit_events(&app).await, ["login_failed"]);
+}
+
+#[tokio::test]
+async fn unknown_passkeys_and_reused_challenges_are_refused() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let mut stranger = SoftPasskey::new("example.com");
+    let start = send(&app.login, post_json("/login/start", &json!({}), &[]))
+        .await
+        .json();
+    let credential = stranger.get(&start["options"], "https://auth.example.com");
+    let res = send(
+        &app.login,
+        post_json(
+            "/login/finish",
+            &json!({ "id": start["id"], "credential": credential }),
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+
+    // Each challenge works once, even for the right passkey.
+    let start = send(&app.login, post_json("/login/start", &json!({}), &[]))
+        .await
+        .json();
+    let credential = key.get(&start["options"], "https://auth.example.com");
+    let body = json!({ "id": start["id"], "credential": credential });
+    let first = send(&app.login, post_json("/login/finish", &body, &[])).await;
+    assert_eq!(first.status, StatusCode::OK);
+    let again = send(&app.login, post_json("/login/finish", &body, &[])).await;
+    assert_eq!(again.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn no_passkeys_means_no_sign_in() {
+    let app = TestApp::new().await;
+    let res = send(&app.login, post_json("/login/start", &json!({}), &[])).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn sessions_end_with_logout_or_their_passkey() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let cookie = cookie.unwrap();
+    // Logout needs our own origin, so another site can't sign the owner out.
+    let cross = send(
+        &app.login,
+        post_json(
+            "/logout",
+            &json!({}),
+            &[("cookie", &cookie), ("origin", "https://app.example.com")],
+        ),
+    )
+    .await;
+    assert_eq!(cross.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::OK
+    );
+    let out = send(
+        &app.login,
+        post_json(
+            "/logout",
+            &json!({}),
+            &[("cookie", &cookie), ("origin", "https://auth.example.com")],
+        ),
+    )
+    .await;
+    assert!(out.status.is_redirection());
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let cookie = cookie.unwrap();
+    sqlx::query("DELETE FROM passkey")
+        .execute(app.db())
+        .await
+        .unwrap();
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn sessions_refuse_cross_site_writes() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let cookie = cookie.as_deref();
+    let post = [("x-forwarded-method", "POST")];
+
+    let sibling = verify(&app, cookie, &[post[0], ("sec-fetch-site", "same-site")]).await;
+    assert_eq!(sibling.status, StatusCode::FORBIDDEN);
+    let own = verify(&app, cookie, &[post[0], ("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(own.status, StatusCode::OK);
+    let other_origin = verify(
+        &app,
+        cookie,
+        &[post[0], ("origin", "https://other.example.com")],
+    )
+    .await;
+    assert_eq!(other_origin.status, StatusCode::FORBIDDEN);
+    let upgrade = verify(
+        &app,
+        cookie,
+        &[("upgrade", "websocket"), ("sec-fetch-site", "cross-site")],
+    )
+    .await;
+    assert_eq!(upgrade.status, StatusCode::FORBIDDEN);
+}
