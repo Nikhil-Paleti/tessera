@@ -1,0 +1,53 @@
+# /etc/systemd/system/tessera.service
+#
+# Settings go in /etc/tessera/tessera.env (see tessera.env.example). The admin proxy
+# key stays in a root-only file and reaches tessera as a systemd credential, so the
+# tessera user never needs to read /etc/tessera/admin-proxy-key itself.
+
+[Unit]
+Description=tessera passkey sign-in
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=tessera
+Group=tessera
+ExecStart=/usr/local/bin/tessera serve
+EnvironmentFile=/etc/tessera/tessera.env
+LoadCredential=admin-proxy-key:/etc/tessera/admin-proxy-key
+Environment=TESSERA_ADMIN_PROXY_KEY_FILE=%d/admin-proxy-key
+# Creates /var/lib/tessera, owned by tessera, mode 0700.
+StateDirectory=tessera
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=2
+
+# tessera needs its database, the network (loopback listeners, and `tailscale whois`
+# over tailscaled's unix socket) and nothing else.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

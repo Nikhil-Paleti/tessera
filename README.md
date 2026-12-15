@@ -207,6 +207,9 @@ whois` of the server itself answers `tagged-devices`.
 
 ## Put an app behind tessera (Caddy)
 
+A complete example, with the login, admin and MCP sites, a systemd unit and setup
+steps, is in [`deploy/`](deploy/README.md).
+
 ```
 (tessera) {
 	# `route` keeps this order: drop the client's own identity headers, then ask tessera.

@@ -1,0 +1,64 @@
+# An example Caddyfile for tessera. Replace example.com with your domain, the
+# Tailscale IP with your server's (`tailscale ip -4`), and the app ports with yours.
+# Caddy reads TESSERA_ADMIN_PROXY_KEY from its environment (see caddy.conf).
+{
+	# Any local process could otherwise rewrite this config on localhost:2019 and read
+	# the admin key from it. Reloading then means restarting Caddy.
+	admin off
+}
+
+# Put `import tessera` in every site that tessera guards.
+(tessera) {
+	# `route` keeps this order: drop the client's own identity headers, then ask tessera.
+	route {
+		request_header -X-Tessera-*
+		request_header -X_Tessera_*
+		forward_auth 127.0.0.1:7001 {
+			uri /verify
+			copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
+		}
+	}
+}
+
+# The login site (TESSERA_ORIGIN). Never proxy anything to 7001.
+auth.example.com {
+	reverse_proxy 127.0.0.1:7000
+}
+
+# The admin site (TESSERA_ADMIN_ORIGIN), on the tailnet only.
+admin.example.com {
+	bind 100.64.0.1
+	reverse_proxy 127.0.0.1:7002 {
+		header_up X-Tessera-Admin-Key {env.TESSERA_ADMIN_PROXY_KEY}
+	}
+}
+
+# An app, listed in TESSERA_APPS. It listens on 127.0.0.1 only.
+notes.example.com {
+	import tessera
+	reverse_proxy 127.0.0.1:8001 {
+		# tessera's cookie for this app; the app itself never needs it.
+		header_up Cookie "(^|;\s*)__Host-tessera_app=[^;]*(;\s*)?" "$1"
+	}
+}
+
+# An MCP server, listed in TESSERA_MCP_RESOURCES. Bearer tokens only.
+mcp.example.com {
+	handle /.well-known/oauth-protected-resource* {
+		reverse_proxy 127.0.0.1:7000
+	}
+	handle {
+		route {
+			request_header -X-Tessera-*
+			request_header -X_Tessera_*
+			forward_auth 127.0.0.1:7001 {
+				uri /verify/mcp
+				copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
+			}
+		}
+		reverse_proxy 127.0.0.1:8100 {
+			# The MCP server never needs the OAuth token itself.
+			header_up -Authorization
+		}
+	}
+}
