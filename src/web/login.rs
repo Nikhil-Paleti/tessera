@@ -9,7 +9,8 @@ use serde::Deserialize;
 use serde_json::json;
 use webauthn_rs::prelude::PublicKeyCredential;
 
-use super::{SharedState, client_ip, safe_next, user_agent};
+use super::{SharedState, client_ip, return_to, user_agent};
+use crate::crypto::hash_token;
 use crate::db;
 use crate::error::AppError;
 use crate::{pending, session};
@@ -25,8 +26,9 @@ pub async fn page(
     Query(q): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    if session::current(&st.db, &headers).await?.is_some() {
-        return Ok(Redirect::to(&safe_next(&st.cfg, q.next.as_deref())).into_response());
+    if let Some(s) = session::current(&st.db, &st.cfg, &headers).await? {
+        let next = return_to(&st, &s.id_hash, q.next.as_deref()).await?;
+        return Ok(Redirect::to(&next).into_response());
     }
     Ok(Html(include_str!("../../static/login.html")).into_response())
 }
@@ -123,10 +125,11 @@ pub async fn finish(
 
     let token = session::create(&st.db, stored.id, user_agent(&headers)).await?;
     db::audit(&st.db, "login", Some(&stored.name), Some(&ip)).await;
+    let redirect = return_to(&st, &hash_token(&token), req.next.as_deref()).await?;
 
     Ok((
         [(header::SET_COOKIE, session::set_cookie(&st.cfg, &token))],
-        Json(json!({ "redirect": safe_next(&st.cfg, req.next.as_deref()) })),
+        Json(json!({ "redirect": redirect })),
     )
         .into_response())
 }

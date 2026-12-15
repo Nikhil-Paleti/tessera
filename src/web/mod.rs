@@ -1,4 +1,5 @@
 pub mod enroll;
+pub mod handoff;
 mod login;
 mod verify;
 
@@ -158,7 +159,7 @@ fn header_layer(name: HeaderName, value: &'static str) -> SetResponseHeaderLayer
 }
 
 async fn index(State(st): State<SharedState>, headers: HeaderMap) -> Result<Response, AppError> {
-    let Some(s) = session::current(&st.db, &headers).await? else {
+    let Some(s) = session::current(&st.db, &st.cfg, &headers).await? else {
         return Ok(Redirect::to("/login").into_response());
     };
     Ok(Html(
@@ -177,7 +178,7 @@ async fn logout(
     if !same_origin(&st.cfg.origin, &headers) {
         return Err(AppError::Forbidden("cross-site request"));
     }
-    if let Some(s) = session::current(&st.db, &headers).await? {
+    if let Some(s) = session::current(&st.db, &st.cfg, &headers).await? {
         session::delete(&st.db, &s.id_hash).await?;
         db::audit(
             &st.db,
@@ -286,6 +287,22 @@ pub fn safe_next(cfg: &Config, next: Option<&str>) -> String {
     }
 }
 
+/// Where to send a signed-in browser next: like [`safe_next`], except that a page on
+/// one of the apps first goes through [`handoff`], so the app gets its own cookie.
+pub async fn return_to(
+    st: &SharedState,
+    session_hash: &str,
+    next: Option<&str>,
+) -> Result<String, AppError> {
+    let target = safe_next(&st.cfg, next);
+    match Url::parse(&target) {
+        Ok(page) if st.cfg.is_app(&page) => {
+            Ok(handoff::start(st, session_hash, &page).await?.into())
+        }
+        _ => Ok(target),
+    }
+}
+
 /// Did a form post come from a page on `origin`? `Origin` says so, or, when a referrer
 /// policy made it `null`, `Sec-Fetch-Site`, which pages can't set.
 pub fn same_origin(origin: &Url, headers: &HeaderMap) -> bool {
@@ -331,7 +348,7 @@ mod tests {
 
     #[test]
     fn next_allows_local_paths() {
-        let cfg = Config::for_tests_at("http://localhost:7000", None);
+        let cfg = Config::for_tests_at("http://localhost:7000");
         assert_eq!(safe_next(&cfg, Some("/notes?x=1")), "/notes?x=1");
         assert_eq!(safe_next(&cfg, None), "/");
         assert_eq!(safe_next(&cfg, Some("//evil.example")), "/");
@@ -341,7 +358,7 @@ mod tests {
 
     #[test]
     fn next_allows_listed_apps_only() {
-        let cfg = Config::for_tests_at("https://auth.example.com", Some("example.com"));
+        let cfg = Config::for_tests_at("https://auth.example.com");
         let ok = |u: &str| safe_next(&cfg, Some(u)) == u;
         assert!(ok("https://app.example.com/notes?x=1"));
         assert!(ok("https://auth.example.com/"));
@@ -359,7 +376,7 @@ mod tests {
 
     #[test]
     fn next_in_dev_allows_listed_local_apps() {
-        let mut cfg = Config::for_tests_at("http://localhost:7000", None);
+        let mut cfg = Config::for_tests_at("http://localhost:7000");
         cfg.apps = vec!["http://localhost:8080".parse().unwrap()];
         assert_eq!(
             safe_next(&cfg, Some("http://localhost:8080/app")),

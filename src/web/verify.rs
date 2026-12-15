@@ -5,8 +5,10 @@
 //!
 //! A request carrying `Authorization: Bearer …` is judged on that token alone:
 //! agent tokens anywhere, OAuth tokens only on MCP servers (`/verify/mcp`).
-//! Otherwise the session cookie decides, on the apps in `TESSERA_APPS` only. All four headers are always set, so a
-//! client can never smuggle its own `X-Tessera-*` values through to the app.
+//! Otherwise the app's own cookie decides, on the apps in `TESSERA_APPS` only; a
+//! browser without one goes through the login site to get it ([`handoff`]). All
+//! four headers are always set, so a client can never smuggle its own `X-Tessera-*`
+//! values through to the app.
 
 use std::fmt::Write as _;
 
@@ -15,7 +17,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use webauthn_rs::prelude::Url;
 
-use super::SharedState;
+use super::{SharedState, handoff};
 use crate::config::Config;
 use crate::error::AppError;
 use crate::{oauth, session, tokens};
@@ -30,14 +32,23 @@ pub async fn verify(
             None => Err(AppError::Unauthorized("invalid token")),
         };
     }
-    // Sessions open only the apps in TESSERA_APPS: the cookie also reaches every other
-    // host on the domain, and none of those may use it.
-    if !original_url(&headers).is_some_and(|page| st.cfg.is_app(&page)) {
+    // Sessions open only the apps in TESSERA_APPS.
+    let Some(page) = original_url(&headers).filter(|page| st.cfg.is_app(page)) else {
         return Err(AppError::Forbidden(
             "this site isn't one of tessera's apps (TESSERA_APPS)",
         ));
+    };
+    if page.path() == handoff::CALLBACK {
+        if app_method(&headers) != Method::GET {
+            return Err(AppError::Forbidden("sign-in links are opened, not posted"));
+        }
+        return handoff::finish(&st, &page).await;
     }
-    if session::current(&st.db, &headers).await?.is_some() {
+    let origin = page.origin().ascii_serialization();
+    if session::current_app(&st.db, &st.cfg, &headers, &origin)
+        .await?
+        .is_some()
+    {
         if !same_site_write(&headers) {
             return Err(AppError::Forbidden("cross-site request"));
         }

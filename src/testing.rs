@@ -397,7 +397,8 @@ pub async fn add_passkey(app: &TestApp, name: &str) -> SoftPasskey {
 }
 
 /// Sign in on the login site with `key`, as the login page's script does. Returns the
-/// finish reply and the session cookie (`tessera_session=…`), if one was set.
+/// finish reply and the login site's session cookie (`__Host-tessera_session=…`), if
+/// one was set.
 pub async fn sign_in(
     app: &TestApp,
     key: &mut SoftPasskey,
@@ -417,8 +418,51 @@ pub async fn sign_in(
         ),
     )
     .await;
-    let cookie = finish.cookie("tessera_session");
+    let cookie = finish.cookie("__Host-tessera_session");
     (finish, cookie)
+}
+
+/// Follow a hand-off link (`https://app.example.com/.tessera/callback?code=…`) the way
+/// the browser and Caddy do: Caddy asks `/verify` about it.
+pub async fn follow_callback(app: &TestApp, link: &str) -> Reply {
+    let url = webauthn_rs::prelude::Url::parse(link).unwrap();
+    let host = match url.port() {
+        Some(port) => format!("{}:{port}", url.host_str().unwrap()),
+        None => url.host_str().unwrap().to_owned(),
+    };
+    let uri = match url.query() {
+        Some(q) => format!("{}?{q}", url.path()),
+        None => url.path().to_owned(),
+    };
+    let headers = [
+        ("x-forwarded-proto", url.scheme()),
+        ("x-forwarded-host", host.as_str()),
+        ("x-forwarded-uri", uri.as_str()),
+        ("x-forwarded-method", "GET"),
+    ];
+    send(&app.verify, get("/verify", &headers)).await
+}
+
+/// Open `page` on an app with the login site's session `login_cookie`, as a browser
+/// does on its first visit: the login site hands it on to the app, which gets its own
+/// cookie. Returns that cookie (`__Host-tessera_app=…`).
+pub async fn open_app(app: &TestApp, login_cookie: &str, page: &str) -> Option<String> {
+    let mut login = webauthn_rs::prelude::Url::parse("https://auth.example.com/login").unwrap();
+    login.query_pairs_mut().append_pair("next", page);
+    let uri = format!("/login?{}", login.query().unwrap());
+    let res = send(&app.login, get(&uri, &[("cookie", login_cookie)])).await;
+    let link = res.header("location")?.to_owned();
+    follow_callback(app, &link)
+        .await
+        .cookie("__Host-tessera_app")
+}
+
+/// Sign in with `key` and open `https://app.example.com/`: the app's cookie.
+pub async fn sign_in_to_app(app: &TestApp, key: &mut SoftPasskey) -> String {
+    let (_, cookie) = sign_in(app, key, None).await;
+    open_app(app, &cookie.unwrap(), "https://app.example.com/")
+        .await
+        .expect("app cookie")
 }
 
 fn client_data(kind: &str, challenge: &str, origin: &str) -> Vec<u8> {

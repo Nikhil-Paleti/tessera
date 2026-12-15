@@ -20,8 +20,7 @@ cargo run -- --dev serve
 | `TESSERA_DB` | `tessera.db` | `/var/lib/tessera/tessera.db` |
 | `TESSERA_RP_ID` | `localhost` | `example.com` |
 | `TESSERA_ORIGIN` | `http://localhost:7000` | `https://auth.example.com` |
-| `TESSERA_COOKIE_DOMAIN` | unset | `example.com` |
-| `TESSERA_APPS` | unset | `https://notes.example.com` (comma-separated); the only sites a session opens |
+| `TESSERA_APPS` | unset | `https://notes.example.com` (comma-separated); the only sites a session opens; they needn't share a domain |
 | `TESSERA_ADMIN_LISTEN` | `127.0.0.1:7002` | same |
 | `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.example.com` |
 | `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
@@ -35,8 +34,8 @@ cargo run -- --dev serve
 | `TESSERA_USER_NAME` | `owner` | your name (plain ASCII) |
 | `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | `command -v tailscale` |
 
-In production tessera refuses to start unless all three listen addresses are loopback, the
-cookie domain covers the login site, MCP resources and OAuth redirects are https, and
+In production tessera refuses to start unless all three listen addresses are loopback,
+every app is a bare https origin, MCP resources and OAuth redirects are https, and
 the admin key is set. The error names the setting.
 
 ## MCP servers (Claude connectors)
@@ -163,8 +162,8 @@ app.example.com {
 	# Listed in TESSERA_APPS.
 	import tessera
 	reverse_proxy 127.0.0.1:8001 {
-		# The session cookie opens every app; the app itself never needs it.
-		header_up Cookie "tessera_session=[^;]*;?\s*" ""
+		# tessera's cookie for this app; the app itself never needs it.
+		header_up Cookie "(^|;\s*)__Host-tessera_app=[^;]*(;\s*)?" "$1"
 	}
 }
 ```
@@ -180,6 +179,14 @@ app.example.com {
   internet can ask tessera to judge a cookie or token. Never point a site's
   `reverse_proxy` at 7001.
 
+- Each app gets its own cookie, `__Host-tessera_app`: host-only, `Secure`, `HttpOnly`,
+  `SameSite=Lax`, so it never reaches another site, and one app can't use or plant
+  another's. The login site keeps its own (`__Host-tessera_session`), which no app
+  sees. The first time a signed-in browser opens an app, tessera sends it through
+  the login site and back to `https://<app>/.tessera/callback?code=…`, which `/verify`
+  answers itself: the one-time code (60 seconds) sets the app's cookie and the browser
+  lands on the page it asked for. That path is tessera's on every app. Signing out, or
+  removing the passkey, ends every app's cookie too.
 - A session opens only the apps in `TESSERA_APPS`, and sign-in only ever returns to
   those. Any other site behind `import tessera` refuses browsers with `403`; agent
   tokens still work there, since each is made for one host.

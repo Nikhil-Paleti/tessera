@@ -111,7 +111,6 @@ async function refresh() {
       device(s.user_agent),
       `${s.passkey} · active ${ago(s.last_seen_at)}`,
       quiet("Sign out", `Sign out ${device(s.user_agent)}?`, () => send("DELETE", `/api/sessions/${s.id}`)),
-      s.id === data.this ? "This browser" : null,
     )), "No browsers are signed in.");
 
   fill("tokens", data.tokens.map((t) =>

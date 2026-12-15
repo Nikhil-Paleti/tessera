@@ -83,9 +83,8 @@ pub struct Config {
     )]
     pub origin: Url,
 
-    /// Cookie `Domain`, e.g. `example.com` to share the session across subdomains.
-    /// Leave unset in dev (host-only cookie).
-    #[arg(long, env = "TESSERA_COOKIE_DOMAIN", global = true)]
+    /// No longer used: every cookie is host-only now. Read only to warn that it's set.
+    #[arg(long, env = "TESSERA_COOKIE_DOMAIN", global = true, hide = true)]
     pub cookie_domain: Option<String>,
 
     /// Address of the admin site. Caddy serves it on the Tailscale IP only.
@@ -330,13 +329,6 @@ impl Config {
             self.origin.origin() != self.admin_origin.origin(),
             "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be different sites"
         );
-        let domain = self.cookie_domain.as_deref().unwrap_or_default();
-        let domain = domain.trim_start_matches('.');
-        let covered = |url: &Url| url.host_str().is_some_and(|host| on_domain(host, domain));
-        anyhow::ensure!(
-            self.cookie_domain.is_some() && covered(&self.origin),
-            "TESSERA_COOKIE_DOMAIN must be set and cover TESSERA_ORIGIN"
-        );
         for app in &self.apps {
             anyhow::ensure!(
                 app.scheme() == "https" && is_bare_origin(app),
@@ -344,24 +336,10 @@ impl Config {
                  with no path"
             );
             anyhow::ensure!(
-                covered(app),
-                "TESSERA_APPS: {app} is outside TESSERA_COOKIE_DOMAIN, so the session can't reach it"
-            );
-            anyhow::ensure!(
                 app.origin() != self.origin.origin() && app.origin() != self.admin_origin.origin(),
                 "TESSERA_APPS: {app} is tessera's own site"
             );
         }
-        // A bare top-level name or an address would hand the session to strangers' sites
-        // (browsers refuse most of these anyway, so it would also just not work).
-        anyhow::ensure!(
-            domain.contains('.')
-                && domain.parse::<std::net::IpAddr>().is_err()
-                && domain
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-'),
-            "TESSERA_COOKIE_DOMAIN must be a lowercase domain you own, like example.com"
-        );
         anyhow::ensure!(
             self.mcp_resources.iter().all(|u| u.scheme() == "https"),
             "TESSERA_MCP_RESOURCES must be https"
@@ -411,14 +389,6 @@ impl Config {
         let origin = url.origin();
         origin.is_tuple() && self.apps.iter().any(|app| app.origin() == origin)
     }
-}
-
-/// `host` is `domain` or one of its subdomains.
-fn on_domain(host: &str, domain: &str) -> bool {
-    host == domain
-        || host
-            .strip_suffix(domain)
-            .is_some_and(|sub| sub.ends_with('.'))
 }
 
 /// Scheme, host and maybe a port: nothing a browser would treat as part of a page.
@@ -472,17 +442,17 @@ fn read_secret_file(path: &std::path::Path) -> anyhow::Result<Secret> {
 impl Config {
     /// Production-like settings for tests: `https://auth.example.com`.
     pub fn for_tests() -> Self {
-        Self::for_tests_at("https://auth.example.com", Some("example.com"))
+        Self::for_tests_at("https://auth.example.com")
     }
 
-    pub fn for_tests_at(origin: &str, cookie_domain: Option<&str>) -> Self {
+    pub fn for_tests_at(origin: &str) -> Self {
         Self {
             listen: "127.0.0.1:7000".parse().unwrap(),
             verify_listen: "127.0.0.1:7001".parse().unwrap(),
             db: "tessera.db".into(),
             rp_id: "example.com".into(),
             origin: origin.parse().unwrap(),
-            cookie_domain: cookie_domain.map(Into::into),
+            cookie_domain: None,
             admin_listen: "127.0.0.1:7002".parse().unwrap(),
             admin_origin: "https://admin.example.com".parse().unwrap(),
             admin_login: Some("owner@example.com".into()),
@@ -549,18 +519,17 @@ mod tests {
         assert!(refused(
             |c| c.apps = vec!["https://app.example.com/x".parse().unwrap()]
         ));
-        assert!(refused(
-            |c| c.apps = vec!["https://app.other.example".parse().unwrap()]
-        ));
         assert!(refused(|c| c.apps = vec![c.origin.clone()]));
         assert!(refused(|c| c.apps = vec![c.admin_origin.clone()]));
+        // Apps no longer need to share a domain with tessera: each has its own cookie.
+        assert!(!refused(|c| {
+            c.apps = vec!["https://app.other.example".parse().unwrap()];
+        }));
         assert!(refused(|c| c.listen = "0.0.0.0:7000".parse().unwrap()));
         assert!(refused(
             |c| c.verify_listen = "0.0.0.0:7001".parse().unwrap()
         ));
         assert!(refused(|c| c.admin_listen = "[::]:7002".parse().unwrap()));
-        assert!(refused(|c| c.cookie_domain = Some("com".into())));
-        assert!(refused(|c| c.cookie_domain = Some("Example.com".into())));
         assert!(refused(|c| c.oauth_redirects = vec!["https://".into()]));
         assert!(refused(|c| {
             c.oauth_redirects = vec!["https://a.example/cb#x".into()];

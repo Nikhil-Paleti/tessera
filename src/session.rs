@@ -1,5 +1,9 @@
 //! Browser sessions: a random cookie value, stored hashed.
 //! 30-day sliding expiry with a hard 90-day cap.
+//!
+//! The login site holds the session in its own host-only cookie. Each app gets a
+//! host-only cookie of its own (an app session), tied to that session and to the
+//! app's origin, so a cookie that leaks from one app opens nothing else.
 
 use axum::http::HeaderMap;
 use axum::http::header::COOKIE;
@@ -9,7 +13,24 @@ use crate::config::Config;
 use crate::crypto::{hash_token, now, random_token};
 use crate::error::AppError;
 
-const COOKIE_NAME: &str = "tessera_session";
+/// Over https, `__Host-` makes the browser refuse any cookie of that name that names a
+/// `Domain`, so a sibling host can neither read nor plant one. Plain http (dev)
+/// can't use the prefix.
+fn cookie_name(cfg: &Config) -> &'static str {
+    if cfg.secure_cookies() {
+        "__Host-tessera_session"
+    } else {
+        "tessera_session"
+    }
+}
+
+fn app_cookie_name(cfg: &Config) -> &'static str {
+    if cfg.secure_cookies() {
+        "__Host-tessera_app"
+    } else {
+        "tessera_app"
+    }
+}
 const IDLE_SECS: i64 = 30 * 24 * 3600;
 const MAX_SECS: i64 = 90 * 24 * 3600;
 /// Don't write to the DB on every request; slide the expiry at most hourly.
@@ -43,21 +64,68 @@ pub async fn create(
     Ok(token)
 }
 
-/// The session for this request, if the cookie is present and still valid.
-/// The session of this request. A browser can hold more than one `tessera_session`
-/// (an old host-only one, or one planted by a sibling site), so the first that is
-/// valid wins rather than simply the first.
-pub async fn current(db: &SqlitePool, headers: &HeaderMap) -> Result<Option<Session>, AppError> {
-    for token in cookie_values(headers) {
-        if let Some(session) = lookup(db, &token).await? {
+/// The login site's session for this request, if its cookie is present and valid.
+/// The first valid cookie wins, should the browser send more than one.
+pub async fn current(
+    db: &SqlitePool,
+    cfg: &Config,
+    headers: &HeaderMap,
+) -> Result<Option<Session>, AppError> {
+    for token in cookie_values(headers, cookie_name(cfg)) {
+        if let Some(session) = lookup(db, hash_token(&token)).await? {
             return Ok(Some(session));
         }
     }
     Ok(None)
 }
 
-async fn lookup(db: &SqlitePool, token: &str) -> Result<Option<Session>, AppError> {
-    let id_hash = hash_token(token);
+/// The session behind this request's app cookie, if it was made for `origin` (the
+/// app being asked about) and the session it belongs to is still valid.
+pub async fn current_app(
+    db: &SqlitePool,
+    cfg: &Config,
+    headers: &HeaderMap,
+    origin: &str,
+) -> Result<Option<Session>, AppError> {
+    for token in cookie_values(headers, app_cookie_name(cfg)) {
+        let session_hash: Option<String> = sqlx::query_scalar(
+            "SELECT session_hash FROM app_session WHERE id_hash = ? AND origin = ?",
+        )
+        .bind(hash_token(&token))
+        .bind(origin)
+        .fetch_optional(db)
+        .await?;
+        if let Some(hash) = session_hash
+            && let Some(session) = lookup(db, hash).await?
+        {
+            return Ok(Some(session));
+        }
+    }
+    Ok(None)
+}
+
+/// Give the app at `origin` a cookie of its own for session `session_hash`. Returns the
+/// raw cookie value (never stored).
+pub async fn open_app(
+    db: &SqlitePool,
+    session_hash: &str,
+    origin: &str,
+) -> Result<String, AppError> {
+    let token = random_token();
+    sqlx::query(
+        "INSERT INTO app_session (id_hash, session_hash, origin, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(hash_token(&token))
+    .bind(session_hash)
+    .bind(origin)
+    .bind(now())
+    .execute(db)
+    .await?;
+    Ok(token)
+}
+
+/// The session stored as `id_hash`, if it is still valid. Slides its expiry.
+pub async fn lookup(db: &SqlitePool, id_hash: String) -> Result<Option<Session>, AppError> {
     let row: Option<(i64, i64, i64, String)> = sqlx::query_as(
         "SELECT s.created_at, s.last_seen_at, s.expires_at, p.name
          FROM session s JOIN passkey p ON p.id = s.passkey_id
@@ -100,39 +168,36 @@ pub async fn delete(db: &SqlitePool, id_hash: &str) -> Result<(), AppError> {
 /// `Set-Cookie` value for a new session. The browser keeps it up to the hard cap;
 /// the server decides whether it is still valid.
 pub fn set_cookie(cfg: &Config, token: &str) -> String {
-    cookie(cfg, token, MAX_SECS)
+    cookie(cookie_name(cfg), cfg, token, MAX_SECS)
 }
 
 pub fn clear_cookie(cfg: &Config) -> String {
-    cookie(cfg, "", 0)
+    cookie(cookie_name(cfg), cfg, "", 0)
 }
 
-fn cookie(cfg: &Config, value: &str, max_age: i64) -> String {
-    let mut c = format!("{COOKIE_NAME}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax");
+/// `Set-Cookie` value for an app's own cookie, sent from the app's origin.
+pub fn set_app_cookie(cfg: &Config, token: &str) -> String {
+    cookie(app_cookie_name(cfg), cfg, token, MAX_SECS)
+}
+
+/// Host-only (no `Domain`): the browser sends it back to the host that set it alone.
+fn cookie(name: &str, cfg: &Config, value: &str, max_age: i64) -> String {
+    let mut c = format!("{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax");
     if cfg.secure_cookies() {
         c.push_str("; Secure");
-    }
-    if let Some(domain) = &cfg.cookie_domain {
-        c.push_str("; Domain=");
-        c.push_str(domain);
     }
     c
 }
 
-/// The stored id of the session this request's cookie names, if any. Not checked against the DB.
-pub fn cookie_id(headers: &HeaderMap) -> Option<String> {
-    cookie_values(headers).first().map(|v| hash_token(v))
-}
-
-/// Every `tessera_session` value sent, at most four.
-fn cookie_values(headers: &HeaderMap) -> Vec<String> {
+/// Every value of cookie `name` sent, at most four.
+fn cookie_values(headers: &HeaderMap, name: &str) -> Vec<String> {
     headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .filter(|(name, value)| *name == COOKIE_NAME && !value.is_empty())
+        .filter(|(n, value)| *n == name && !value.is_empty())
         .map(|(_, value)| value.to_owned())
         .take(4)
         .collect()
@@ -160,7 +225,7 @@ mod tests {
             COOKIE,
             HeaderValue::from_static("a=1; tessera_session=abc; b=2"),
         );
-        assert_eq!(cookie_values(&h), ["abc"]);
+        assert_eq!(cookie_values(&h, "tessera_session"), ["abc"]);
     }
 
     #[test]
@@ -170,6 +235,6 @@ mod tests {
             COOKIE,
             HeaderValue::from_static("xtessera_session=abc; tessera_session="),
         );
-        assert_eq!(cookie_values(&h), Vec::<String>::new());
+        assert_eq!(cookie_values(&h, "tessera_session"), Vec::<String>::new());
     }
 }

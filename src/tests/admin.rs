@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::testing::{
     OTHER_IP, OWNER_IP, SERVER_IP, SoftPasskey, TAGGED_IP, TestApp, add_passkey, admin_request,
-    confirm, get, send, sign_in,
+    confirm, get, send, sign_in, sign_in_to_app,
 };
 
 async fn overview(app: &TestApp, from: &str, headers: &[(&str, &str)]) -> (StatusCode, Value) {
@@ -34,7 +34,7 @@ async fn make_token(app: &TestApp, cookie: Option<&str>) -> (StatusCode, Value) 
     (res.status, res.json())
 }
 
-/// What `/verify` says about a browser with this session cookie.
+/// What `/verify` says about a browser with this app cookie.
 async fn session_status(app: &TestApp, cookie: &str) -> StatusCode {
     send(
         &app.verify,
@@ -296,8 +296,7 @@ async fn removing_a_passkey_through_the_site() {
 
     let mut phone = add_passkey(&app, "phone").await;
     let phone_cookie = confirm(&app, &mut phone).await.unwrap();
-    let (_, session) = sign_in(&app, &mut laptop, None).await;
-    let session = session.unwrap();
+    let session = sign_in_to_app(&app, &mut laptop).await;
     assert_eq!(session_status(&app, &session).await, StatusCode::OK);
     assert_eq!(
         remove(laptop_id, cookie).await.status,
@@ -381,8 +380,7 @@ async fn adding_a_passkey_needs_a_confirmation() {
 async fn signing_out_everywhere_and_revoking_need_no_confirmation() {
     let app = TestApp::new().await;
     let mut key = add_passkey(&app, "laptop").await;
-    let (_, session) = sign_in(&app, &mut key, None).await;
-    let session = session.unwrap();
+    let session = sign_in_to_app(&app, &mut key).await;
     assert_eq!(session_status(&app, &session).await, StatusCode::OK);
     let cookie = confirm(&app, &mut key).await.unwrap();
     let (_, made) = make_token(&app, Some(&cookie)).await;

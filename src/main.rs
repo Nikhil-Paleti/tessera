@@ -91,6 +91,11 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     if cfg.is_dev() {
         tracing::warn!("dev mode: anything on this machine can use the admin site");
     }
+    if cfg.cookie_domain.is_some() {
+        tracing::warn!(
+            "TESSERA_COOKIE_DOMAIN is no longer used (each app gets its own cookie): remove it"
+        );
+    }
     if cfg.apps.is_empty() {
         tracing::warn!(
             "TESSERA_APPS is empty: signing in opens no app (agent tokens and MCP still work)"
@@ -125,10 +130,11 @@ async fn sweep(db: SqlitePool) {
         match tokio::try_join!(
             session::sweep(&db),
             oauth::sweep(&db),
-            web::enroll::sweep(&db)
+            web::enroll::sweep(&db),
+            web::handoff::sweep(&db)
         ) {
-            Ok((0, 0, _)) => {}
-            Ok((sessions, oauth, _)) => {
+            Ok((0, 0, _, _)) => {}
+            Ok((sessions, oauth, _, _)) => {
                 tracing::info!("swept {sessions} sessions and {oauth} OAuth rows that ran out");
             }
             Err(e) => tracing::warn!("sweep failed: {e}"),

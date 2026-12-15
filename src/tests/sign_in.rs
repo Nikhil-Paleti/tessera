@@ -4,7 +4,11 @@
 use axum::http::StatusCode;
 use serde_json::json;
 
-use crate::testing::{Reply, SoftPasskey, TestApp, add_passkey, get, post_json, send, sign_in};
+use crate::config::Config;
+use crate::testing::{
+    Reply, SoftPasskey, TestApp, add_passkey, follow_callback, get, open_app, post_json, send,
+    sign_in, sign_in_to_app,
+};
 
 /// Caddy asking about a browser request to `app.example.com`.
 async fn verify(app: &TestApp, cookie: Option<&str>, extra: &[(&str, &str)]) -> Reply {
@@ -38,8 +42,7 @@ async fn audit_events(app: &TestApp) -> Vec<String> {
 async fn verify_is_not_on_the_login_site() {
     let app = TestApp::new().await;
     let mut key = add_passkey(&app, "laptop").await;
-    let (_, cookie) = sign_in(&app, &mut key, None).await;
-    let cookie = cookie.unwrap();
+    let cookie = sign_in_to_app(&app, &mut key).await;
     for path in ["/verify", "/verify/mcp"] {
         let headers = [
             ("x-forwarded-proto", "https"),
@@ -58,14 +61,13 @@ async fn verify_is_not_on_the_login_site() {
     );
 }
 
-/// The session cookie reaches every host on the domain, but opens only the apps in
-/// TESSERA_APPS; others aren't sent to the login page either.
+/// Only the apps in TESSERA_APPS take a session; others aren't sent to the login
+/// page either.
 #[tokio::test]
 async fn sessions_open_listed_apps_only() {
     let app = TestApp::new().await;
     let mut key = add_passkey(&app, "laptop").await;
-    let (_, cookie) = sign_in(&app, &mut key, None).await;
-    let cookie = cookie.unwrap();
+    let cookie = sign_in_to_app(&app, &mut key).await;
     for host in ["blog.example.com", "example.com", "app.example.com:8443"] {
         let res = verify(
             &app,
@@ -86,29 +88,210 @@ async fn sessions_open_listed_apps_only() {
 async fn sign_in_sets_a_locked_down_cookie() {
     let app = TestApp::new().await;
     let mut key = add_passkey(&app, "laptop").await;
-    let (finish, cookie) = sign_in(&app, &mut key, Some("https://app.example.com/notes")).await;
+    let next = Some("https://app.example.com/notes?id=7");
+    let (finish, cookie) = sign_in(&app, &mut key, next).await;
     assert_eq!(finish.status, StatusCode::OK);
-    assert_eq!(finish.json()["redirect"], "https://app.example.com/notes");
     assert!(cookie.is_some());
+    let host_only = |set: &str| {
+        for part in ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"] {
+            assert!(set.contains(part), "{part} missing from {set}");
+        }
+        assert!(!set.contains("Domain"), "{set}");
+    };
     let set = finish.header("set-cookie").unwrap();
-    for part in [
-        "HttpOnly",
-        "Secure",
-        "SameSite=Lax",
-        "Domain=example.com",
-        "Path=/",
-    ] {
-        assert!(set.contains(part), "{part} missing from {set}");
-    }
+    assert!(set.starts_with("__Host-tessera_session="), "{set}");
+    host_only(set);
+
+    // Then on to the app, which sets its own cookie and shows the page asked for.
+    let link = finish.json()["redirect"].as_str().unwrap().to_owned();
+    assert!(
+        link.starts_with("https://app.example.com/.tessera/callback?code="),
+        "{link}"
+    );
+    let landed = follow_callback(&app, &link).await;
+    assert_eq!(landed.status, StatusCode::SEE_OTHER);
+    assert_eq!(landed.header("location"), Some("/notes?id=7"));
+    let set = landed.header("set-cookie").unwrap();
+    assert!(set.starts_with("__Host-tessera_app="), "{set}");
+    host_only(set);
     assert_eq!(audit_events(&app).await, ["login"]);
+}
+
+/// The login site's own cookie opens no app, and an app's cookie opens that app only.
+#[tokio::test]
+async fn each_cookie_opens_one_site() {
+    let mut cfg = Config::for_tests();
+    cfg.apps.push("https://files.example.com".parse().unwrap());
+    let app = TestApp::with(cfg).await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, login) = sign_in(&app, &mut key, None).await;
+    let login = login.unwrap();
+    assert_eq!(
+        verify(&app, Some(&login), &[]).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let notes = open_app(&app, &login, "https://app.example.com/")
+        .await
+        .unwrap();
+    let files = open_app(&app, &login, "https://files.example.com/")
+        .await
+        .unwrap();
+    let on = |host| [("x-forwarded-host", host)];
+    let status = |cookie, host| {
+        let app = &app;
+        async move { verify(app, Some(cookie), &on(host)).await.status }
+    };
+    assert_eq!(status(&notes, "app.example.com").await, StatusCode::OK);
+    assert_eq!(status(&files, "files.example.com").await, StatusCode::OK);
+    assert_eq!(
+        status(&notes, "files.example.com").await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        status(&files, "app.example.com").await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+/// The redirect a sign-in ends with, for `next`.
+async fn handoff_link(app: &TestApp, key: &mut SoftPasskey, next: &str) -> String {
+    let (finish, _) = sign_in(app, key, Some(next)).await;
+    finish.json()["redirect"].as_str().unwrap().to_owned()
+}
+
+/// A hand-off code works once, for the app it was made for, for a minute.
+#[tokio::test]
+async fn handoff_codes_are_single_use_and_bound_to_one_app() {
+    let mut cfg = Config::for_tests();
+    cfg.apps.push("https://files.example.com".parse().unwrap());
+    let app = TestApp::with(cfg).await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let refused = |reply: Reply| {
+        assert_eq!(reply.status, StatusCode::FORBIDDEN);
+        assert!(reply.cookie("__Host-tessera_app").is_none());
+    };
+
+    // Taken to another app, the code is refused there, and spent.
+    let link = handoff_link(&app, &mut key, "https://app.example.com/").await;
+    let elsewhere = link.replace("app.example.com", "files.example.com");
+    refused(follow_callback(&app, &elsewhere).await);
+    refused(follow_callback(&app, &link).await);
+
+    // A fresh one works once.
+    let link = handoff_link(&app, &mut key, "https://app.example.com/").await;
+    assert_eq!(
+        follow_callback(&app, &link).await.status,
+        StatusCode::SEE_OTHER
+    );
+    refused(follow_callback(&app, &link).await);
+
+    // And not after its minute.
+    let link = handoff_link(&app, &mut key, "https://app.example.com/").await;
+    sqlx::query("UPDATE app_handoff SET expires_at = expires_at - 61")
+        .execute(app.db())
+        .await
+        .unwrap();
+    refused(follow_callback(&app, &link).await);
+
+    // Nor with no code, or a made-up one.
+    refused(follow_callback(&app, "https://app.example.com/.tessera/callback").await);
+    refused(follow_callback(&app, "https://app.example.com/.tessera/callback?code=x").await);
+
+    // Codes are opened, never posted.
+    let link = handoff_link(&app, &mut key, "https://app.example.com/").await;
+    let uri = link.strip_prefix("https://app.example.com").unwrap();
+    let posted = verify(
+        &app,
+        None,
+        &[("x-forwarded-uri", uri), ("x-forwarded-method", "POST")],
+    )
+    .await;
+    refused(posted);
+}
+
+/// Signing out ends every app's cookie with the login site's.
+#[tokio::test]
+async fn signing_out_ends_app_cookies() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, login) = sign_in(&app, &mut key, None).await;
+    let login = login.unwrap();
+    let cookie = open_app(&app, &login, "https://app.example.com/")
+        .await
+        .unwrap();
+    // A code made before signing out is no good after it either.
+    let next = "/login?next=https%3A%2F%2Fapp.example.com%2F";
+    let handed = send(&app.login, get(next, &[("cookie", &login)])).await;
+    let link = handed.header("location").unwrap().to_owned();
+    let out = send(
+        &app.login,
+        post_json(
+            "/logout",
+            &json!({}),
+            &[("cookie", &login), ("origin", "https://auth.example.com")],
+        ),
+    )
+    .await;
+    assert!(out.status.is_redirection());
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let late = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM app_session")
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+    assert_eq!(late, 0);
+    assert_eq!(
+        follow_callback(&app, &link).await.status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+/// Signed in already, the login page hands the browser straight on to the app, and
+/// never to a page on another host.
+#[tokio::test]
+async fn first_visit_to_an_app_is_one_silent_round_trip() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, login) = sign_in(&app, &mut key, None).await;
+    let login = login.unwrap();
+
+    // No app cookie yet: /verify sends the browser to the login site...
+    let first = verify(&app, None, &[("accept", "text/html")]).await;
+    let to_login = first.header("location").unwrap().to_owned();
+    let path = to_login.strip_prefix("https://auth.example.com").unwrap();
+    // ...which, signed in, sends it straight on to the app's callback...
+    let handed = send(&app.login, get(path, &[("cookie", &login)])).await;
+    assert!(handed.status.is_redirection());
+    let link = handed.header("location").unwrap().to_owned();
+    assert!(link.starts_with("https://app.example.com/.tessera/callback?code="));
+    // ...which sets the cookie and lands on the page first asked for.
+    let landed = follow_callback(&app, &link).await;
+    assert_eq!(landed.header("location"), Some("/notes?id=7"));
+    let cookie = landed.cookie("__Host-tessera_app").unwrap();
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::OK
+    );
+
+    // A `//host` path would leave the app: it lands on `/` instead.
+    for page in [
+        "https://app.example.com//evil.example/x",
+        "https://app.example.com/\\evil.example",
+    ] {
+        let link = handoff_link(&app, &mut key, page).await;
+        let landed = follow_callback(&app, &link).await;
+        assert_eq!(landed.header("location"), Some("/"), "{page}");
+    }
 }
 
 #[tokio::test]
 async fn session_lets_the_browser_through() {
     let app = TestApp::new().await;
     let mut key = add_passkey(&app, "laptop").await;
-    let (_, cookie) = sign_in(&app, &mut key, None).await;
-    let res = verify(&app, cookie.as_deref(), &[]).await;
+    let cookie = sign_in_to_app(&app, &mut key).await;
+    let res = verify(&app, Some(&cookie), &[]).await;
     assert_eq!(res.status, StatusCode::OK);
     assert_eq!(res.header("x-tessera-user"), Some("owner"));
     assert_eq!(res.header("x-tessera-via"), Some("session"));
@@ -128,7 +311,7 @@ async fn without_a_session_browsers_go_to_the_login_page() {
     assert_eq!(api.status, StatusCode::UNAUTHORIZED);
     assert_eq!(api.header("x-tessera-user"), None);
 
-    let forged = verify(&app, Some("tessera_session=made-up"), &[]).await;
+    let forged = verify(&app, Some("__Host-tessera_app=made-up"), &[]).await;
     assert_eq!(forged.status, StatusCode::UNAUTHORIZED);
 }
 
@@ -168,7 +351,7 @@ async fn a_signature_for_another_site_is_refused() {
     )
     .await;
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
-    assert!(res.cookie("tessera_session").is_none());
+    assert!(res.cookie("__Host-tessera_session").is_none());
     assert_eq!(audit_events(&app).await, ["login_failed"]);
 }
 
@@ -250,7 +433,7 @@ async fn no_passkeys_means_no_sign_in() {
     let mut stranger = SoftPasskey::new("example.com");
     let res = finish_with(&app, &mut stranger).await;
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
-    assert!(res.cookie("tessera_session").is_none());
+    assert!(res.cookie("__Host-tessera_session").is_none());
 }
 
 /// A passkey registered on another tessera (another user handle) is refused here,
@@ -310,15 +493,18 @@ async fn sessions_end_with_logout_or_their_passkey() {
     let app = TestApp::new().await;
     let mut key = add_passkey(&app, "laptop").await;
 
-    let (_, cookie) = sign_in(&app, &mut key, None).await;
-    let cookie = cookie.unwrap();
+    let (_, login) = sign_in(&app, &mut key, None).await;
+    let login = login.unwrap();
+    let cookie = open_app(&app, &login, "https://app.example.com/")
+        .await
+        .unwrap();
     // Logout needs our own origin, so another site can't sign the owner out.
     let cross = send(
         &app.login,
         post_json(
             "/logout",
             &json!({}),
-            &[("cookie", &cookie), ("origin", "https://app.example.com")],
+            &[("cookie", &login), ("origin", "https://app.example.com")],
         ),
     )
     .await;
@@ -332,7 +518,7 @@ async fn sessions_end_with_logout_or_their_passkey() {
         post_json(
             "/logout",
             &json!({}),
-            &[("cookie", &cookie), ("origin", "https://auth.example.com")],
+            &[("cookie", &login), ("origin", "https://auth.example.com")],
         ),
     )
     .await;
@@ -342,8 +528,7 @@ async fn sessions_end_with_logout_or_their_passkey() {
         StatusCode::UNAUTHORIZED
     );
 
-    let (_, cookie) = sign_in(&app, &mut key, None).await;
-    let cookie = cookie.unwrap();
+    let cookie = sign_in_to_app(&app, &mut key).await;
     sqlx::query("DELETE FROM passkey")
         .execute(app.db())
         .await
@@ -358,8 +543,8 @@ async fn sessions_end_with_logout_or_their_passkey() {
 async fn sessions_refuse_cross_site_writes() {
     let app = TestApp::new().await;
     let mut key = add_passkey(&app, "laptop").await;
-    let (_, cookie) = sign_in(&app, &mut key, None).await;
-    let cookie = cookie.as_deref();
+    let cookie = sign_in_to_app(&app, &mut key).await;
+    let cookie = Some(cookie.as_str());
     let post = [("x-forwarded-method", "POST")];
 
     let sibling = verify(&app, cookie, &[post[0], ("sec-fetch-site", "same-site")]).await;

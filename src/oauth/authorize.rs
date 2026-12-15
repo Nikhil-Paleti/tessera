@@ -63,7 +63,7 @@ pub async fn page(
         Ok(c) => c,
         Err(rejected) => return Ok(rejected),
     };
-    if session::current(&st.db, &headers).await?.is_none() {
+    if session::current(&st.db, &st.cfg, &headers).await?.is_none() {
         let mut back = st.cfg.origin.join("oauth/authorize").expect("valid origin");
         back.query_pairs_mut().extend_pairs(form_fields(&params));
         let next = format!("{}?{}", back.path(), back.query().unwrap_or(""));
@@ -130,7 +130,7 @@ pub async fn decide(
     if !same_origin(&st.cfg.origin, &headers) {
         return Err(AppError::Forbidden("cross-site request"));
     }
-    if session::current(&st.db, &headers).await?.is_none() {
+    if session::current(&st.db, &st.cfg, &headers).await?.is_none() {
         return Err(AppError::Unauthorized("sign in first"));
     }
     let checked = match check(&st, &form.params).await? {
