@@ -133,7 +133,6 @@ pub fn static_routes() -> Router<SharedState> {
         .route("/static/admin.js", get(admin_js))
         .route("/static/tessera.css", get(css))
         .route("/static/admin.css", get(admin_css))
-        .route("/static/inter.woff2", get(inter))
         .route("/static/logo.svg", get(logo))
         .merge(mica::routes())
 }
@@ -286,14 +285,7 @@ async fn admin_css() -> impl IntoResponse {
     )
 }
 
-/// Inter (SIL Open Font License, see static/fonts/Inter-LICENSE.txt).
-async fn inter() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "font/woff2")],
-        include_bytes!("../../static/fonts/InterVariable.woff2").as_slice(),
-    )
-}
-
+/// Shared page styles, built on mica's tokens (static/mica).
 async fn css() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],

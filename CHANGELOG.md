@@ -16,6 +16,17 @@
   passkey you signed in with, and has a Sign out button. When the 10 minutes run out,
   it asks again.
 
+### Changed
+
+- Every page (sign-in, home, consent, passkey setup, sign-out, admin) now uses mica
+  0.15.1's design tokens and Geist font, follows the system's light or dark setting,
+  and shows the logo on an app tile. The pages work the same; only the look changed.
+  mica's files are a pinned copy under `static/mica`, served from `/static/mica/`.
+
+### Removed
+
+- The Inter font and `/static/inter.woff2`; pages use mica's Geist instead.
+
 ### Fixed
 
 - Signing out from an app now works. Apps send the browser to the login site's

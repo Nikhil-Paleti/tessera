@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Admin · tessera</title>
   <link rel="icon" href="/static/logo.svg">
-  <link rel="preload" href="/static/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/mica/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/mica/tokens.css">
+  <link rel="stylesheet" href="/static/mica/fonts.css">
+  <link rel="stylesheet" href="/static/tessera.css">
   <link rel="stylesheet" href="/static/admin.css">
   <script src="/static/tessera.js" defer></script>
   <script src="/static/admin.js" defer></script>
@@ -13,7 +16,7 @@
 <body>
   <header class="top">
     <div class="wrap bar">
-      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
+      <div class="brand"><span class="app-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><rect x="2" y="2" width="13" height="13" rx="3"/><rect x="17" y="2" width="13" height="13" rx="3" opacity=".7"/><rect x="2" y="17" width="13" height="13" rx="3" opacity=".7"/><rect x="17" y="17" width="13" height="13" rx="3" opacity=".45"/></svg></span>tessera</div>
       <div class="who" id="me" hidden><span class="dot" aria-hidden="true"></span><span id="me-text"></span><button class="ghost" id="signout" type="button" hidden>Sign out</button></div>
     </div>
   </header>
@@ -41,7 +44,7 @@
         <div class="list" id="passkeys"></div>
         <div class="row" id="passkey-prompt">
           <div class="grow s">Add an iPhone, Mac or another device.</div>
-          <button class="btn outline" id="passkey-open" type="button">Add passkey</button>
+          <button class="btn secondary" id="passkey-open" type="button">Add passkey</button>
         </div>
         <form class="row" id="passkey-form" hidden>
           <input id="name" maxlength="64" placeholder="Name it, e.g. iPhone" aria-label="Passkey name" required>
@@ -62,7 +65,7 @@
         <div class="list" id="tokens"></div>
         <div class="row" id="token-prompt">
           <div class="grow s" id="token-prompt-text">No tokens yet.</div>
-          <button class="btn" id="token-open" type="button">New token</button>
+          <button class="btn secondary" id="token-open" type="button">New token</button>
         </div>
         <form id="token-form" hidden>
           <div class="field"><label class="l" for="token-name">Name</label><input id="token-name" maxlength="64" placeholder="e.g. n8n morning summary" required></div>
@@ -81,7 +84,7 @@
             </div>
           </div>
           <div class="foot">
-            <button class="btn outline" id="token-cancel" type="button">Cancel</button>
+            <button class="btn secondary" id="token-cancel" type="button">Cancel</button>
             <button class="btn" id="token-create" type="submit">Make token</button>
           </div>
         </form>
@@ -107,7 +110,7 @@
       <div class="card danger">
         <div class="row">
           <div class="grow"><div class="t">Sign out everywhere</div><div class="s">You'll need a passkey to get back in.</div></div>
-          <button class="btn red" id="end-all" type="button">Sign out all</button>
+          <button class="btn danger" id="end-all" type="button">Sign out all</button>
         </div>
       </div>
     </section>
