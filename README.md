@@ -24,6 +24,7 @@ cargo run -- --dev serve
 | `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.nikhilpaleti.com` |
 | `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
 | `TESSERA_ADMIN_PROXY_KEY` | unset | 32+ random characters, also given to Caddy |
+| `TESSERA_ADMIN_PROXY_KEY_FILE` | unset | Or read the key from this file (`chmod 600`); never pass it as a flag |
 | `TESSERA_MCP_RESOURCES` | unset | `https://mcp.nikhilpaleti.com` (comma-separated) |
 | `TESSERA_OAUTH_REDIRECTS` | Claude's callbacks | same |
 | `TESSERA_DEV` | unset | unset (`--dev` for local development only) |

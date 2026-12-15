@@ -94,15 +94,16 @@ pub struct Config {
     #[arg(long, env = "TESSERA_ADMIN_LOGIN", global = true)]
     pub admin_login: Option<String>,
 
-    /// Secret that Caddy adds to every admin request as `X-Tessera-Admin-Key`, at least
-    /// 32 characters. Without it, `X-Forwarded-For` could come from any local process.
-    #[arg(
-        long,
-        env = "TESSERA_ADMIN_PROXY_KEY",
-        hide_env_values = true,
-        global = true
-    )]
-    pub admin_proxy_key: Option<String>,
+    /// File holding the secret that Caddy adds to every admin request as
+    /// `X-Tessera-Admin-Key` (at least 32 characters), e.g. a systemd credential.
+    /// Or set `TESSERA_ADMIN_PROXY_KEY` itself. Never a command-line value: other
+    /// users on the server can read every process's arguments.
+    #[arg(long, env = "TESSERA_ADMIN_PROXY_KEY_FILE", global = true)]
+    pub admin_proxy_key_file: Option<PathBuf>,
+
+    /// Filled in by [`Config::load_secrets`] from the environment or the file above.
+    #[arg(skip)]
+    pub admin_proxy_key: Option<Secret>,
 
     /// The only `https` redirect URIs OAuth clients may register (loopback is always
     /// allowed). Others could pose as Claude on the consent page and collect codes.
@@ -148,7 +149,37 @@ pub struct Config {
     pub user_name: String,
 }
 
+/// A secret that never shows up in `{:?}` output or logs.
+#[derive(Clone)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret([redacted])")
+    }
+}
+
+const PROXY_KEY_ENV: &str = "TESSERA_ADMIN_PROXY_KEY";
+
 impl Config {
+    /// Read secrets from the environment or their files. A file must not be readable
+    /// by other users, and the same secret may not come from both places.
+    pub fn load_secrets(&mut self) -> anyhow::Result<()> {
+        let from_env = std::env::var(PROXY_KEY_ENV).ok();
+        self.admin_proxy_key = proxy_key(from_env, self.admin_proxy_key_file.as_deref())?;
+        Ok(())
+    }
+
     pub fn is_dev(&self) -> bool {
         self.dev
     }
@@ -181,8 +212,10 @@ impl Config {
         );
         anyhow::ensure!(self.admin_login.is_some(), "set TESSERA_ADMIN_LOGIN");
         anyhow::ensure!(
-            self.admin_proxy_key.as_ref().is_some_and(|k| k.len() >= 32),
-            "set TESSERA_ADMIN_PROXY_KEY to at least 32 random characters"
+            self.admin_proxy_key
+                .as_ref()
+                .is_some_and(|k| k.expose().len() >= 32),
+            "set TESSERA_ADMIN_PROXY_KEY (or TESSERA_ADMIN_PROXY_KEY_FILE) to at least 32 random characters"
         );
         // Reachable from elsewhere, X-Forwarded-* could be forged straight at tessera.
         anyhow::ensure!(
@@ -237,6 +270,43 @@ impl Config {
     }
 }
 
+/// The admin proxy key from the environment value or the key file, but not both.
+fn proxy_key(
+    from_env: Option<String>,
+    file: Option<&std::path::Path>,
+) -> anyhow::Result<Option<Secret>> {
+    match (from_env.filter(|v| !v.is_empty()), file) {
+        (Some(_), Some(_)) => {
+            anyhow::bail!("set TESSERA_ADMIN_PROXY_KEY or TESSERA_ADMIN_PROXY_KEY_FILE, not both")
+        }
+        (Some(key), None) => Ok(Some(Secret::new(key))),
+        (None, Some(path)) => read_secret_file(path).map(Some),
+        (None, None) => Ok(None),
+    }
+}
+
+/// The secret in `path`, without a trailing newline. Refuses a file that other users
+/// on the server could read.
+fn read_secret_file(path: &std::path::Path) -> anyhow::Result<Secret> {
+    use anyhow::Context;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)
+            .with_context(|| format!("reading {}", path.display()))?
+            .permissions()
+            .mode();
+        anyhow::ensure!(
+            mode & 0o077 == 0,
+            "{} must not be readable by other users (chmod 600)",
+            path.display()
+        );
+    }
+    let raw =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(Secret::new(raw.trim_end_matches(['\r', '\n'])))
+}
+
 #[cfg(test)]
 impl Config {
     /// Production-like settings for tests: `https://tessera.nikhilpaleti.com`.
@@ -254,12 +324,81 @@ impl Config {
             admin_listen: "127.0.0.1:7002".parse().unwrap(),
             admin_origin: "https://admin.nikhilpaleti.com".parse().unwrap(),
             admin_login: Some("owner@example.com".into()),
-            admin_proxy_key: Some("k".repeat(32)),
+            admin_proxy_key_file: None,
+            admin_proxy_key: Some(Secret::new("k".repeat(32))),
             oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
             mcp_resources: vec!["https://mcp.nikhilpaleti.com".parse().unwrap()],
             tailscale: "/usr/bin/tailscale".into(),
             dev: false,
             user_name: "owner".into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A temporary key file, removed when dropped.
+    struct KeyFile(PathBuf);
+
+    impl Drop for KeyFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn key_file(contents: &str, mode: u32) -> KeyFile {
+        let path = std::env::temp_dir().join(format!(
+            "tessera-key-{}-{}",
+            std::process::id(),
+            crate::crypto::random_token()
+        ));
+        std::fs::write(&path, contents).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+        KeyFile(path)
+    }
+
+    #[test]
+    fn secret_never_prints() {
+        let cfg = Config::for_tests();
+        let shown = format!("{cfg:?}");
+        assert!(!shown.contains(&"k".repeat(32)));
+        assert!(shown.contains("[redacted]"));
+    }
+
+    #[test]
+    fn proxy_key_from_env() {
+        let key = proxy_key(Some("x".repeat(40)), None).unwrap().unwrap();
+        assert_eq!(key.expose(), "x".repeat(40));
+        assert!(proxy_key(Some(String::new()), None).unwrap().is_none());
+        assert!(proxy_key(None, None).unwrap().is_none());
+    }
+
+    #[test]
+    fn proxy_key_from_file_drops_newline() {
+        let file = key_file(&format!("{}\n", "y".repeat(40)), 0o600);
+        let key = proxy_key(None, Some(&file.0)).unwrap().unwrap();
+        assert_eq!(key.expose(), "y".repeat(40));
+    }
+
+    #[test]
+    fn proxy_key_not_both() {
+        let file = key_file(&"y".repeat(40), 0o600);
+        assert!(proxy_key(Some("x".repeat(40)), Some(&file.0)).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn proxy_key_file_must_be_private() {
+        let file = key_file(&"y".repeat(40), 0o644);
+        let err = proxy_key(None, Some(&file.0)).unwrap_err().to_string();
+        assert!(err.contains("chmod 600"), "{err}");
     }
 }

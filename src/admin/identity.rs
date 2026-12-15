@@ -49,7 +49,9 @@ pub async fn admin_login(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) ->
 /// whatever was sent.
 fn from_caddy(cfg: &Config, headers: &HeaderMap) -> bool {
     let (Some(want), Some(got)) = (
-        cfg.admin_proxy_key.as_deref(),
+        cfg.admin_proxy_key
+            .as_ref()
+            .map(crate::config::Secret::expose),
         headers.get(PROXY_KEY_HEADER),
     ) else {
         return false;
