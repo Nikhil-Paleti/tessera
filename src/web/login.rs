@@ -18,15 +18,21 @@ use crate::{pending, session};
 #[derive(Deserialize)]
 pub struct PageQuery {
     next: Option<String>,
+    /// Set by pages that need a passkey used just now (the OAuth consent page):
+    /// show the login page even to someone already signed in.
+    again: Option<String>,
 }
 
-/// Login page. Already signed in: go straight to `next`.
+/// Login page. Already signed in: go straight to `next`, unless `again` asks for the
+/// passkey once more.
 pub async fn page(
     State(st): State<SharedState>,
     Query(q): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    if let Some(s) = session::current(&st.db, &st.cfg, &headers).await? {
+    if let Some(s) = session::current(&st.db, &st.cfg, &headers).await?
+        && q.again.is_none()
+    {
         let next = return_to(&st, &s.id_hash, q.next.as_deref()).await?;
         return Ok(Redirect::to(&next).into_response());
     }

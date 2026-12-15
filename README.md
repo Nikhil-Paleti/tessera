@@ -124,7 +124,9 @@ mcp.example.com {
 
 List every MCP host in `TESSERA_MCP_RESOURCES`; OAuth tokens work on those hosts only.
 Add `https://mcp.example.com/mcp` as a connector in Claude; it will send you to
-tessera to sign in with your passkey and allow it. Approved apps are listed, and can be
+tessera to sign in with your passkey and allow it. tessera asks for the passkey even if
+you're already signed in, unless you signed in within the last ten minutes, so a stolen
+session cookie can't approve a connection. Approved apps are listed, and can be
 disconnected, on the admin site.
 
 Only click Allow on tessera's consent page right after you clicked Connect in Claude

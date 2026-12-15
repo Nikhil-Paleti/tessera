@@ -583,3 +583,53 @@ async fn loopback_clients_can_be_turned_off() {
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
     assert!(res.header("location").is_none());
 }
+
+#[tokio::test]
+async fn allowing_needs_a_passkey_used_just_now() {
+    let app = TestApp::new().await;
+    let client_id = register(&app, &[REDIRECT]).await.json()["client_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let cookie = cookie.unwrap();
+    // A session from yesterday, say one copied off the laptop.
+    sqlx::query("UPDATE session SET created_at = created_at - 86400")
+        .execute(app.db())
+        .await
+        .unwrap();
+
+    let challenge = challenge();
+    let mut fields = authorize_fields(&client_id, &challenge);
+    let mut url = Url::parse("https://auth.example.com/oauth/authorize").unwrap();
+    url.query_pairs_mut().extend_pairs(&fields);
+    let path = format!("{}?{}", url.path(), url.query().unwrap());
+    let page = send(&app.login, get(&path, &[("cookie", &cookie)])).await;
+    assert!(page.status.is_redirection());
+    let login = page.header("location").unwrap().to_owned();
+    assert!(login.starts_with("https://auth.example.com/login?next="));
+    assert!(login.ends_with("&again=1"));
+
+    // The login page asks for the passkey even though the session is still valid.
+    let login_path = login.trim_start_matches("https://auth.example.com");
+    let shown = send(&app.login, get(login_path, &[("cookie", &cookie)])).await;
+    assert_eq!(shown.status, StatusCode::OK);
+
+    fields.push(("decision", "allow"));
+    let allowed = send(
+        &app.login,
+        post_form(
+            "/oauth/authorize",
+            &fields,
+            &[("cookie", &cookie), ("origin", OUR_ORIGIN)],
+        ),
+    )
+    .await;
+    assert_eq!(allowed.status, StatusCode::UNAUTHORIZED);
+    let codes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM oauth_code")
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+    assert_eq!(codes, 0);
+}

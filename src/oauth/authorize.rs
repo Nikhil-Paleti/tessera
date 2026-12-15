@@ -23,6 +23,9 @@ use crate::session;
 use crate::web::{SharedState, client_ip, escape_html, render, same_origin};
 
 const CODE_SECS: i64 = 60;
+/// Allowing a connection gives a client up to a year of access, so it needs a passkey
+/// used this recently, not just a session cookie that may be weeks old (or stolen).
+pub const CONSENT_FRESH_SECS: i64 = 10 * 60;
 
 #[derive(Deserialize)]
 pub struct Params {
@@ -63,12 +66,14 @@ pub async fn page(
         Ok(c) => c,
         Err(rejected) => return Ok(rejected),
     };
-    if session::current(&st.db, &st.cfg, &headers).await?.is_none() {
+    let session = session::current(&st.db, &st.cfg, &headers).await?;
+    if !session.is_some_and(|s| s.signed_in_within(CONSENT_FRESH_SECS)) {
         let mut back = st.cfg.origin.join("oauth/authorize").expect("valid origin");
         back.query_pairs_mut().extend_pairs(form_fields(&params));
         let next = format!("{}?{}", back.path(), back.query().unwrap_or(""));
         let mut login = st.cfg.origin.join("login").expect("valid origin");
         login.query_pairs_mut().append_pair("next", &next);
+        login.query_pairs_mut().append_pair("again", "1");
         return Ok(Redirect::to(login.as_str()).into_response());
     }
 
@@ -130,8 +135,14 @@ pub async fn decide(
     if !same_origin(&st.cfg.origin, &headers) {
         return Err(AppError::Forbidden("cross-site request"));
     }
-    if session::current(&st.db, &st.cfg, &headers).await?.is_none() {
-        return Err(AppError::Unauthorized("sign in first"));
+    match session::current(&st.db, &st.cfg, &headers).await? {
+        None => return Err(AppError::Unauthorized("sign in first")),
+        Some(s) if !s.signed_in_within(CONSENT_FRESH_SECS) => {
+            return Err(AppError::Unauthorized(
+                "sign in again with your passkey, then allow",
+            ));
+        }
+        Some(_) => {}
     }
     let checked = match check(&st, &form.params).await? {
         Ok(c) => c,

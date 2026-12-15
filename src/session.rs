@@ -39,6 +39,15 @@ const TOUCH_EVERY_SECS: i64 = 3600;
 pub struct Session {
     pub id_hash: String,
     pub passkey_name: String,
+    /// When the passkey sign-in behind this session happened.
+    pub created_at: i64,
+}
+
+impl Session {
+    /// Was the passkey used for this session within the last `secs` seconds?
+    pub fn signed_in_within(&self, secs: i64) -> bool {
+        now() - self.created_at < secs
+    }
 }
 
 /// Create a session and return the raw cookie value (never stored).
@@ -154,6 +163,7 @@ pub async fn lookup(db: &SqlitePool, id_hash: String) -> Result<Option<Session>,
     Ok(Some(Session {
         id_hash,
         passkey_name,
+        created_at,
     }))
 }
 

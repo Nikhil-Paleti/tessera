@@ -26,6 +26,8 @@ The first public version. If you ran tessera before this, read "Upgrading" below
 - tessera refuses to start without Tailscale or with unsafe settings.
 - `/verify` refuses a request that carries its own `X-Tessera-*` header in any mix of
   `-` and `_`.
+- Allowing an OAuth connection needs a passkey used in the last ten minutes; the login
+  page asks for it again if your sign-in is older.
 - Licensed under AGPL-3.0-only.
 
 ### Removed
