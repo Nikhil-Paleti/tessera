@@ -16,6 +16,7 @@ cargo run -- --dev serve
 | Env var | Default | Production |
 |---|---|---|
 | `TESSERA_LISTEN` | `127.0.0.1:7000` | same |
+| `TESSERA_VERIFY_LISTEN` | `127.0.0.1:7001` | same |
 | `TESSERA_DB` | `tessera.db` | `/var/lib/tessera/tessera.db` |
 | `TESSERA_RP_ID` | `localhost` | `example.com` |
 | `TESSERA_ORIGIN` | `http://localhost:7000` | `https://auth.example.com` |
@@ -33,7 +34,7 @@ cargo run -- --dev serve
 | `TESSERA_USER_NAME` | `owner` | your name (plain ASCII) |
 | `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | `command -v tailscale` |
 
-In production tessera refuses to start unless both listen addresses are loopback, the
+In production tessera refuses to start unless all three listen addresses are loopback, the
 cookie domain covers the login site, MCP resources and OAuth redirects are https, and
 the admin key is set. The error names the setting.
 
@@ -53,7 +54,7 @@ mcp.example.com {
 			# Drop any identity headers the client sent, then ask tessera.
 			request_header -X-Tessera-*
 			request_header -X_Tessera_*
-			forward_auth 127.0.0.1:7000 {
+			forward_auth 127.0.0.1:7001 {
 				uri /verify/mcp
 				copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
 			}
@@ -143,7 +144,7 @@ whois` of the server itself answers `tagged-devices`.
 	route {
 		request_header -X-Tessera-*
 		request_header -X_Tessera_*
-		forward_auth 127.0.0.1:7000 {
+		forward_auth 127.0.0.1:7001 {
 			uri /verify
 			copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
 		}
@@ -165,15 +166,10 @@ app.example.com {
 - An app must listen on `127.0.0.1` only. The headers prove nothing to a request that
   skips Caddy, so anything else on the server that can reach the app's port (another
   container, a process tricked into fetching a URL) could claim to be you.
-- Keep `/verify` and `/verify/mcp` off the public tessera site:
-
-```
-auth.example.com {
-	@internal path /verify /verify/*
-	respond @internal 404
-	reverse_proxy 127.0.0.1:7000
-}
-```
+- `/verify` and `/verify/mcp` answer only on `TESSERA_VERIFY_LISTEN` (port 7001), which
+  no public site proxies to. The login site on 7000 doesn't have them, so nobody on the
+  internet can ask tessera to judge a cookie or token. Never point a site's
+  `reverse_proxy` at 7001.
 
 Signed in: the request goes through with `X-Tessera-User` set. Signed out: browsers are
 sent to the login page and come back afterwards; API clients get `401`.

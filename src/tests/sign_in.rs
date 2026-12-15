@@ -20,7 +20,7 @@ async fn verify(app: &TestApp, cookie: Option<&str>, extra: &[(&str, &str)]) -> 
         headers.push(("cookie", cookie));
     }
     headers.extend_from_slice(extra);
-    send(&app.login, get("/verify", &headers)).await
+    send(&app.verify, get("/verify", &headers)).await
 }
 
 async fn audit_events(app: &TestApp) -> Vec<String> {
@@ -28,6 +28,32 @@ async fn audit_events(app: &TestApp) -> Vec<String> {
         .fetch_all(app.db())
         .await
         .unwrap()
+}
+
+/// The public login site doesn't answer `/verify`: only Caddy, on the loopback
+/// verify listener, can ask tessera to judge a cookie or token.
+#[tokio::test]
+async fn verify_is_not_on_the_login_site() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let cookie = cookie.unwrap();
+    for path in ["/verify", "/verify/mcp"] {
+        let headers = [
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-host", "app.example.com"),
+            ("x-forwarded-uri", "/"),
+            ("x-forwarded-method", "GET"),
+            ("cookie", cookie.as_str()),
+        ];
+        let res = send(&app.login, get(path, &headers)).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND, "{path}");
+        assert!(res.header("x-tessera-user").is_none(), "{path}");
+    }
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]

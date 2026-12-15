@@ -67,7 +67,7 @@ async fn mcp(app: &TestApp, access: &str) -> StatusCode {
 async fn mcp_reply(app: &TestApp, access: &str) -> Reply {
     let bearer = format!("Bearer {access}");
     send(
-        &app.login,
+        &app.verify,
         get(
             "/verify/mcp",
             &[
@@ -259,7 +259,7 @@ async fn access_tokens_work_only_on_their_mcp_server() {
     // Not on ordinary apps, and not as a cookie-less browser token.
     let bearer = format!("Bearer {access}");
     let on_app = send(
-        &app.login,
+        &app.verify,
         get(
             "/verify",
             &[
@@ -276,7 +276,7 @@ async fn access_tokens_work_only_on_their_mcp_server() {
 async fn mcp_without_a_token_points_at_the_metadata() {
     let app = TestApp::new().await;
     let res = send(
-        &app.login,
+        &app.verify,
         get(
             "/verify/mcp",
             &[

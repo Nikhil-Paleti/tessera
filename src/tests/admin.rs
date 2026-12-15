@@ -37,7 +37,7 @@ async fn make_token(app: &TestApp, cookie: Option<&str>) -> (StatusCode, Value) 
 /// What `/verify` says about a browser with this session cookie.
 async fn session_status(app: &TestApp, cookie: &str) -> StatusCode {
     send(
-        &app.login,
+        &app.verify,
         get(
             "/verify",
             &[
@@ -393,7 +393,7 @@ async fn signing_out_everywhere_and_revoking_need_no_confirmation() {
         let bearer = bearer.clone();
         async move {
             send(
-                &app.login,
+                &app.verify,
                 get(
                     "/verify",
                     &[

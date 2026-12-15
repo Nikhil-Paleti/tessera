@@ -87,8 +87,6 @@ pub fn router(state: SharedState) -> Router {
         .route("/login", get(login::page))
         .route("/enroll", get(enroll::page))
         .route("/logout", post(logout))
-        .route("/verify", get(verify::verify))
-        .route("/verify/mcp", get(verify::verify_mcp))
         .route("/healthz", get(|| async { "ok" }))
         .route(
             "/.well-known/oauth-authorization-server",
@@ -105,6 +103,18 @@ pub fn router(state: SharedState) -> Router {
         .merge(limited)
         .merge(static_routes());
 
+    let hsts = state.cfg.secure_cookies();
+    harden(app.with_state(state), hsts)
+}
+
+/// Caddy's `forward_auth` target, on its own loopback listener so that no public
+/// site can reach it: through the login site, anyone could ask it to judge a cookie
+/// or token for any host they name.
+pub fn verify_router(state: SharedState) -> Router {
+    let app = Router::new()
+        .route("/verify", get(verify::verify))
+        .route("/verify/mcp", get(verify::verify_mcp))
+        .route("/healthz", get(|| async { "ok" }));
     let hsts = state.cfg.secure_cookies();
     harden(app.with_state(state), hsts)
 }

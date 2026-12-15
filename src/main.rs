@@ -96,6 +96,12 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     tokio::try_join!(
         run("login", cfg.listen, &cfg.origin, web::router(state.clone())),
         run(
+            "verify",
+            cfg.verify_listen,
+            &cfg.origin,
+            web::verify_router(state.clone())
+        ),
+        run(
             "admin",
             cfg.admin_listen,
             &cfg.admin_origin,

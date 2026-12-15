@@ -27,6 +27,7 @@ use crate::web::{AppState, SharedState};
 pub struct TestApp {
     pub state: SharedState,
     pub login: Router,
+    pub verify: Router,
     pub admin: Router,
     dir: PathBuf,
 }
@@ -50,6 +51,7 @@ impl TestApp {
         let state = AppState::new(cfg, db).unwrap();
         Self {
             login: crate::web::router(state.clone()),
+            verify: crate::web::verify_router(state.clone()),
             admin: crate::admin::router(state.clone()),
             state,
             dir,
@@ -64,6 +66,7 @@ impl TestApp {
         let state = AppState::new(cfg, db).unwrap();
         Self {
             login: crate::web::router(state.clone()),
+            verify: crate::web::verify_router(state.clone()),
             admin: crate::admin::router(state.clone()),
             state,
             dir: PathBuf::new(),

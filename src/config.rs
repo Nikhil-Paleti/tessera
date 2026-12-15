@@ -51,6 +51,16 @@ pub struct Config {
     )]
     pub listen: SocketAddr,
 
+    /// Address Caddy's `forward_auth` asks (`/verify` and `/verify/mcp`). Keep it on
+    /// localhost and out of every public site: only Caddy should reach it.
+    #[arg(
+        long,
+        env = "TESSERA_VERIFY_LISTEN",
+        default_value = "127.0.0.1:7001",
+        global = true
+    )]
+    pub verify_listen: SocketAddr,
+
     /// SQLite database file.
     #[arg(long, env = "TESSERA_DB", default_value = "tessera.db", global = true)]
     pub db: PathBuf,
@@ -304,8 +314,10 @@ impl Config {
         );
         // Reachable from elsewhere, X-Forwarded-* could be forged straight at tessera.
         anyhow::ensure!(
-            self.listen.ip().is_loopback() && self.admin_listen.ip().is_loopback(),
-            "TESSERA_LISTEN and TESSERA_ADMIN_LISTEN must be loopback; Caddy sits in front"
+            [self.listen, self.verify_listen, self.admin_listen]
+                .iter()
+                .all(|a| a.ip().is_loopback()),
+            "TESSERA_LISTEN, TESSERA_VERIFY_LISTEN and TESSERA_ADMIN_LISTEN must be loopback; Caddy sits in front"
         );
         anyhow::ensure!(
             self.origin.origin() != self.admin_origin.origin(),
@@ -433,6 +445,7 @@ impl Config {
     pub fn for_tests_at(origin: &str, cookie_domain: Option<&str>) -> Self {
         Self {
             listen: "127.0.0.1:7000".parse().unwrap(),
+            verify_listen: "127.0.0.1:7001".parse().unwrap(),
             db: "tessera.db".into(),
             rp_id: "example.com".into(),
             origin: origin.parse().unwrap(),
@@ -496,6 +509,11 @@ mod tests {
             cfg.check().is_err()
         };
         assert!(refused(|c| c.admin_origin = c.origin.clone()));
+        assert!(refused(|c| c.listen = "0.0.0.0:7000".parse().unwrap()));
+        assert!(refused(
+            |c| c.verify_listen = "0.0.0.0:7001".parse().unwrap()
+        ));
+        assert!(refused(|c| c.admin_listen = "[::]:7002".parse().unwrap()));
         assert!(refused(|c| c.cookie_domain = Some("com".into())));
         assert!(refused(|c| c.cookie_domain = Some("Example.com".into())));
         assert!(refused(|c| c.oauth_redirects = vec!["https://".into()]));

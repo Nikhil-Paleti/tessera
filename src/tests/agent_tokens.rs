@@ -29,7 +29,7 @@ async fn make_token(app: &TestApp, scope: &str, expires_at: i64) -> String {
 async fn verify(app: &TestApp, secret: &str, host: &str, method: &str) -> Reply {
     let bearer = format!("Bearer {secret}");
     send(
-        &app.login,
+        &app.verify,
         get(
             "/verify",
             &[
