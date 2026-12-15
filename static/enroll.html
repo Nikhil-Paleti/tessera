@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add a passkey · tessera</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" href="/static/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/tessera.css">
+  <script src="/static/tessera.js" defer></script>
+</head>
+<body>
+  <main>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
+    <div class="card">
+      <h1>Add a passkey</h1>
+      <p class="muted">This one-time link adds a passkey on this device. It stops working once you start.</p>
+      <form>
+        <button id="enroll" type="submit">Create passkey</button>
+      </form>
+      <p id="status" role="status"></p>
+      <p class="note" id="done" hidden>Passkey added. <a href="/login">Sign in</a></p>
+    </div>
+  </main>
+</body>
+</html>

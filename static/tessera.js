@@ -77,6 +77,32 @@ async function login() {
   location.assign(redirect);
 }
 
+// The enroll link's token is after the #. Take it out of the address bar (and so out
+// of history and anything shared from this tab) as soon as the page loads.
+const enrollToken = (() => {
+  if (location.pathname !== "/enroll") return null;
+  const token = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname);
+  return token || null;
+})();
+
+async function enroll() {
+  requirePasskeys();
+  if (!enrollToken) throw new Error("This page needs the whole link that `tessera enroll` printed.");
+  setStatus("Waiting for your passkey…");
+  const { id, options } = await postJSON("/enroll/start", { token: enrollToken });
+  const pk = options.publicKey;
+  pk.challenge = b64url.decode(pk.challenge);
+  pk.user.id = b64url.decode(pk.user.id);
+  decodeCredentialList(pk.excludeCredentials);
+  const cred = await navigator.credentials.create({ publicKey: pk });
+  setStatus("Saving…");
+  await postJSON("/enroll/finish", { id, credential: credentialToJSON(cred) });
+  setStatus("");
+  document.getElementById("enroll").closest("form").hidden = true;
+  document.getElementById("done").hidden = false;
+}
+
 function wire(buttonId, action) {
   const button = document.getElementById(buttonId);
   if (!button) return;
@@ -94,3 +120,4 @@ function wire(buttonId, action) {
 }
 
 wire("login", login);
+wire("enroll", enroll);

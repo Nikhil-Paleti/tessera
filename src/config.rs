@@ -17,8 +17,15 @@ pub struct Cli {
 pub enum Command {
     /// Run the HTTP server.
     Serve,
-    /// List or remove passkeys from the server's shell, e.g. after losing every
-    /// device. With none left, the admin site lets you add one without a passkey.
+    /// Make a one-time link that adds a passkey: the first one on a new install, or a
+    /// new one after losing every device. It works once, for 15 minutes, and making a
+    /// new link cancels the last.
+    Enroll {
+        /// The new passkey's name, e.g. "Laptop".
+        #[arg(long)]
+        name: String,
+    },
+    /// List or remove passkeys from the server's shell.
     Passkeys {
         #[command(subcommand)]
         action: PasskeyAction,

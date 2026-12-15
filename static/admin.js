@@ -43,6 +43,9 @@ const EVENTS = {
   connection_revoked: "App disconnected",
   admin_confirmed: "Confirmed with passkey",
   confirm_failed: "Passkey confirmation failed",
+  enroll_link_made: "Passkey link made on the server",
+  enroll_link_claimed: "Passkey link opened",
+  enroll_link_refused: "Used or expired passkey link tried",
 };
 
 function el(tag, className, text) {
@@ -101,7 +104,7 @@ async function refresh() {
       p.name,
       `Added ${date(p.created_at)} · ${p.last_used_at ? `used ${ago(p.last_used_at)}` : "never used"}`,
       quiet("Remove", `Remove "${p.name}"? Browsers signed in with it are signed out.`, () => confirmed(() => send("DELETE", `/api/passkeys/${p.id}`))),
-    )));
+    )), "No passkeys yet. Run tessera enroll --name Laptop on the server and open the link it prints.");
 
   fill("sessions", data.sessions.map((s) =>
     row(

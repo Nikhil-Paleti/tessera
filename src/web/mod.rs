@@ -1,3 +1,4 @@
+pub mod enroll;
 mod login;
 mod verify;
 
@@ -75,6 +76,8 @@ pub fn router(state: SharedState) -> Router {
             get(oauth::authorize_page).post(oauth::authorize_decide),
         )
         .route("/oauth/token", post(oauth::token))
+        .route("/enroll/start", post(enroll::start))
+        .route("/enroll/finish", post(enroll::finish))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::ratelimit::limit,
@@ -82,6 +85,7 @@ pub fn router(state: SharedState) -> Router {
     let app = Router::new()
         .route("/", get(index))
         .route("/login", get(login::page))
+        .route("/enroll", get(enroll::page))
         .route("/logout", post(logout))
         .route("/verify", get(verify::verify))
         .route("/verify/mcp", get(verify::verify_mcp))

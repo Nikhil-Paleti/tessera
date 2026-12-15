@@ -10,7 +10,7 @@ mod tokens;
 
 pub use confirm::Confirmations;
 pub use identity::wait_for_tailscale;
-pub use passkeys::Enrolling;
+pub use passkeys::{Enrolling, begin as begin_passkey, store as store_passkey};
 
 use std::net::SocketAddr;
 

@@ -77,14 +77,27 @@ connect *their* Claude account to your server.
 
 ## Admin site
 
-Passkeys are only ever added on the admin site. Caddy serves it on the Tailscale IP only,
+Caddy serves the admin site on the Tailscale IP only,
 and tessera checks with `tailscale whois` that the caller is `TESSERA_ADMIN_LOGIN`.
 It refuses the server's own node and tagged devices.
 
 Adding or removing a passkey and making a token also need a passkey, used within the
-last five minutes, so a device that is merely on your tailnet can't grant access. If you
-lose every device, remove the passkeys from the server's shell (`tessera passkeys list`,
-`tessera passkeys remove <id>`); with none left, the admin site lets you add a new one.
+last five minutes, so a device that is merely on your tailnet can't grant access.
+
+## First passkey, and losing every device
+
+Run this on the server, as the user tessera runs as:
+
+```sh
+tessera enroll --name "Laptop"
+```
+
+It prints a one-time link, `https://auth.example.com/enroll#…`. Open it on the device
+that will hold the passkey within 15 minutes. The link works once: opening it uses it
+up, even if you cancel the passkey prompt, and making a new link cancels the last.
+Being able to run the command on the server is the proof that the install is yours, so
+the same command is the way back in after losing every device. To remove a lost
+device's passkey, use `tessera passkeys list` and `tessera passkeys remove <id>`.
 
 Caddy proves a request came through it with a shared key; without it, any process on the
 server could claim any client IP. Keep the key in root-only files (`chmod 600`) for both

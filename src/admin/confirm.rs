@@ -2,7 +2,8 @@
 //! removing a passkey and making a token also need a passkey, used within the last
 //! five minutes. Malware or a borrowed phone on the tailnet can't press a finger.
 //!
-//! The one exception is a database with no passkeys at all, so the first can be added.
+//! There is no exception for a database with no passkeys: the first one comes from a
+//! `tessera enroll` link, made on the server.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -58,19 +59,13 @@ impl Confirmations {
     }
 }
 
-/// `Ok` if this request may change access: a fresh confirmation, or no passkeys yet.
+/// `Ok` if this request may change access: a passkey confirmation from the last five
+/// minutes, made with a passkey that still exists.
 pub async fn require(st: &SharedState, headers: &HeaderMap) -> Result<(), AppError> {
-    if confirmed(st, headers).await? || passkey_count(st).await? == 0 {
-        return Ok(());
-    }
-    Err(AppError::Forbidden("confirm_required"))
-}
-
-/// Like [`require`], but with no passkeys the answer is no: tokens made before the
-/// first passkey would outlive it.
-pub async fn require_passkey(st: &SharedState, headers: &HeaderMap) -> Result<(), AppError> {
     if passkey_count(st).await? == 0 {
-        return Err(AppError::BadRequest("add a passkey first"));
+        return Err(AppError::BadRequest(
+            "no passkeys yet: run `tessera enroll --name <device>` on the server",
+        ));
     }
     if confirmed(st, headers).await? {
         return Ok(());

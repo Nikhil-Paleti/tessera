@@ -46,6 +46,12 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::Serve => serve(cli.config, db).await,
+        Command::Enroll { name } => {
+            let link = web::enroll::make_link(&cli.config, &db, &name).await?;
+            println!("Open this on the device that will hold the passkey, within 15 minutes:");
+            println!("{link}");
+            Ok(())
+        }
         Command::Passkeys { action } => passkeys(&db, action).await,
     }
 }
@@ -105,9 +111,13 @@ async fn sweep(db: SqlitePool) {
     let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
     loop {
         every.tick().await;
-        match tokio::try_join!(session::sweep(&db), oauth::sweep(&db)) {
-            Ok((0, 0)) => {}
-            Ok((sessions, oauth)) => {
+        match tokio::try_join!(
+            session::sweep(&db),
+            oauth::sweep(&db),
+            web::enroll::sweep(&db)
+        ) {
+            Ok((0, 0, _)) => {}
+            Ok((sessions, oauth, _)) => {
                 tracing::info!("swept {sessions} sessions and {oauth} OAuth rows that ran out");
             }
             Err(e) => tracing::warn!("sweep failed: {e}"),

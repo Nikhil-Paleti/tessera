@@ -3,5 +3,6 @@
 
 mod admin;
 mod agent_tokens;
+mod enroll;
 mod oauth;
 mod sign_in;
