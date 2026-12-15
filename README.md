@@ -1,6 +1,68 @@
 # tessera
 
-Passkey-only login for your apps on `*.example.com`. Rust, single binary, SQLite.
+Passkey-only sign-in for the apps you host yourself. tessera sits behind Caddy's
+`forward_auth`: every request to one of your apps is checked first, and a browser that
+isn't signed in is sent to tessera's login page, where a passkey is the only way in.
+No passwords, no email codes, nothing to phish or leak. It's one Rust binary with a
+SQLite file.
+
+It also lets agents in, on your terms:
+
+- **Tokens** for scripts and tools like n8n, each made for one app, `read` or
+  `read-write`, revocable at once.
+- **An OAuth server for MCP** (discovery, client registration, PKCE), so Claude and
+  other MCP clients can connect to your MCP servers after you sign in and allow them.
+
+tessera is for **one owner**: you, and the devices that hold your passkeys. There are
+no user accounts, sign-ups or invites. Adding people is a possible future change, not
+something it does today.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant C as Caddy
+    participant T as tessera
+    participant A as Your app
+    B->>C: GET https://app.example.com/notes
+    C->>T: forward_auth /verify (port 7001)
+    T-->>C: 303 to the login site (no app cookie yet)
+    C-->>B: 303
+    B->>T: auth.example.com/login, passkey sign-in
+    T-->>B: on to app.example.com/.tessera/callback?code=…
+    B->>C: GET /.tessera/callback?code=…
+    C->>T: forward_auth /verify
+    T-->>B: 303 to /notes, Set-Cookie __Host-tessera_app (via Caddy)
+    B->>C: GET /notes with the app's cookie
+    C->>T: forward_auth /verify
+    T-->>C: 200, X-Tessera-User: owner
+    C->>A: request + X-Tessera-* headers
+    A-->>B: the page
+```
+
+Three listeners, all on loopback:
+
+| Port | What | Who reaches it |
+|---|---|---|
+| 7000 | Login site, OAuth endpoints | the internet, through Caddy |
+| 7001 | `/verify`, `/verify/mcp` | Caddy's `forward_auth` only |
+| 7002 | Admin site: passkeys, tokens, sessions, connected apps | your tailnet, through Caddy |
+
+The headers an app gets on every allowed request (tessera always sets all four, and
+Caddy drops any the client sent):
+
+| Header | Value |
+|---|---|
+| `X-Tessera-User` | `TESSERA_USER_NAME` |
+| `X-Tessera-Via` | `session` (a browser), `token` (an agent token) or `oauth` (an MCP client) |
+| `X-Tessera-Token` | the token's name, or the MCP client's name; `-` for a browser |
+| `X-Tessera-Scope` | `read` or `read-write` |
+
+tessera enforces `read` itself for apps: a read token only gets `GET`, `HEAD` and
+`OPTIONS` through. MCP sends every call as a `POST`, so on an MCP server tessera can't
+tell reads from writes: **an MCP server must refuse writes when `X-Tessera-Scope` is
+`read`.**
 
 ## Run locally
 
