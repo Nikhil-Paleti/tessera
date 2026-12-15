@@ -9,7 +9,9 @@ use webauthn_rs::prelude::Url;
 
 use crate::config::Config;
 use crate::crypto::b64url;
-use crate::testing::{Reply, TestApp, add_passkey, get, post_form, post_json, send, sign_in};
+use crate::testing::{
+    Reply, TestApp, add_passkey, get, post_form, post_json, send, send_from, sign_in,
+};
 
 const REDIRECT: &str = "http://127.0.0.1:33418/callback";
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
@@ -632,4 +634,79 @@ async fn allowing_needs_a_passkey_used_just_now() {
         .await
         .unwrap();
     assert_eq!(codes, 0);
+}
+
+async fn register_from(app: &TestApp, ip: &str) -> StatusCode {
+    let peer = std::net::SocketAddr::new(ip.parse().unwrap(), 40000);
+    let body = json!({ "redirect_uris": [REDIRECT], "client_name": "test" });
+    send_from(&app.login, post_json("/oauth/register", &body, &[]), peer)
+        .await
+        .status
+}
+
+async fn age_clients(app: &TestApp, secs: i64) {
+    sqlx::query("UPDATE oauth_client SET created_at = created_at - ?")
+        .bind(secs)
+        .execute(app.db())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn one_ipv6_network_registers_a_few_dozen_clients_an_hour() {
+    let app = TestApp::new().await;
+    for i in 0..30 {
+        let ip = format!("2001:db8:7:{i:x}::1");
+        assert_eq!(register_from(&app, &ip).await, StatusCode::CREATED, "{ip}");
+    }
+    // A fresh /64 doesn't help: the /48 is used up.
+    assert_eq!(
+        register_from(&app, "2001:db8:7:ffff::1").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        register_from(&app, "2001:db8:8::1").await,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn abandoned_registrations_stop_counting_against_an_address() {
+    let app = TestApp::new().await;
+    for _ in 0..10 {
+        assert_eq!(
+            register_from(&app, "198.51.100.4").await,
+            StatusCode::CREATED
+        );
+    }
+    assert_eq!(
+        register_from(&app, "198.51.100.4").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // Ten minutes on, nobody connected with them: they're gone, and so is the block.
+    age_clients(&app, 601).await;
+    assert_eq!(
+        register_from(&app, "198.51.100.4").await,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn a_full_table_never_pushes_out_a_brand_new_client() {
+    let app = TestApp::new().await;
+    for i in 0..100 {
+        let ip = format!("198.51.100.{}", i / 10 + 1);
+        assert_eq!(register_from(&app, &ip).await, StatusCode::CREATED, "{i}");
+    }
+    // Every client is minutes old, perhaps someone's half-done approval: refuse.
+    assert_eq!(
+        register_from(&app, "203.0.113.50").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    // A few minutes later the oldest unused one makes way.
+    age_clients(&app, 200).await;
+    assert_eq!(
+        register_from(&app, "203.0.113.50").await,
+        StatusCode::CREATED
+    );
 }

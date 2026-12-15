@@ -1,6 +1,8 @@
 //! Dynamic client registration (RFC 7591). Open, as MCP clients expect, but
 //! bounded: redirects only to allowed URIs or loopback, a few registrations per IP
-//! an hour, and a capped table where unused clients make way for new ones.
+//! (and per IPv6 /48) an hour, and a capped table where unused clients make way for
+//! new ones. A client that registered in the last few minutes is never pushed out,
+//! so a flood can't break a connection you're in the middle of approving.
 
 use std::net::SocketAddr;
 
@@ -21,8 +23,11 @@ use crate::web::{SharedState, client_ip};
 const MAX_CLIENTS: i64 = 100;
 const MAX_REDIRECTS: usize = 5;
 const PER_IP_PER_HOUR: i64 = 10;
+const PER_NETWORK_PER_HOUR: i64 = 30;
 /// A client with no connection this long after registering is presumed abandoned.
 const UNUSED_SECS: i64 = 600;
+/// Long enough to sign in and press Allow: a client this new is never made to make room.
+const NEW_SECS: i64 = 180;
 
 #[derive(Deserialize)]
 pub struct Registration {
@@ -54,19 +59,39 @@ pub async fn register(
         ));
     }
     // Grouped like sign-in ceremonies: one IPv6 /64 is one client.
-    let ip = crate::pending::client_key(&client_ip(&st.cfg, &headers, peer));
+    let raw_ip = client_ip(&st.cfg, &headers, peer);
+    let ip = crate::pending::client_key(&raw_ip);
     let t = now();
+    // Abandoned clients go first, so they stop counting against their address: many
+    // people's MCP clients may share one address (claude.ai's servers, say), and a
+    // stranger's junk registrations from there must not lock yours out for an hour.
+    drop_abandoned(st.as_ref(), t).await?;
     let recent: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM oauth_client WHERE ip = ? AND created_at > ?")
             .bind(&ip)
             .bind(t - 3600)
             .fetch_one(&st.db)
             .await?;
-    if recent >= PER_IP_PER_HOUR {
+    // Client keys of one /48 all start with its first three groups and a colon.
+    let network = crate::pending::network_key(&raw_ip)
+        .and_then(|n| n.strip_suffix(":/48").map(|p| format!("{p}%")));
+    let in_network: i64 = match &network {
+        Some(prefix) => {
+            sqlx::query_scalar(
+                "SELECT COUNT(*) FROM oauth_client WHERE ip LIKE ? AND created_at > ?",
+            )
+            .bind(prefix)
+            .bind(t - 3600)
+            .fetch_one(&st.db)
+            .await?
+        }
+        None => 0,
+    };
+    if recent >= PER_IP_PER_HOUR || in_network >= PER_NETWORK_PER_HOUR {
         return Err(RegisterError::rejected(
             StatusCode::TOO_MANY_REQUESTS,
             "temporarily_unavailable",
-            "too many registrations from this address, try again in an hour",
+            "too many registrations from this address, try again later",
         ));
     }
     make_room(&st, t).await?;
@@ -97,9 +122,8 @@ pub async fn register(
     ))
 }
 
-/// Keep the table under its cap: drop abandoned clients, and if it is still full,
-/// the oldest client that has no connection. Only refuse if every client is in use.
-async fn make_room(st: &SharedState, t: i64) -> Result<(), RegisterError> {
+/// Clients with no connection this long after registering.
+async fn drop_abandoned(st: &crate::web::AppState, t: i64) -> Result<(), AppError> {
     sqlx::query(
         "DELETE FROM oauth_client WHERE created_at < ?
          AND client_id NOT IN (SELECT client_id FROM oauth_grant)",
@@ -107,6 +131,12 @@ async fn make_room(st: &SharedState, t: i64) -> Result<(), RegisterError> {
     .bind(t - UNUSED_SECS)
     .execute(&st.db)
     .await?;
+    Ok(())
+}
+
+/// Keep the table under its cap: if it is full, the oldest client that has no
+/// connection, no code waiting and isn't brand new makes way. Otherwise refuse.
+async fn make_room(st: &SharedState, t: i64) -> Result<(), RegisterError> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM oauth_client")
         .fetch_one(&st.db)
         .await?;
@@ -117,8 +147,11 @@ async fn make_room(st: &SharedState, t: i64) -> Result<(), RegisterError> {
         "DELETE FROM oauth_client WHERE client_id =
          (SELECT client_id FROM oauth_client
           WHERE client_id NOT IN (SELECT client_id FROM oauth_grant)
+            AND client_id NOT IN (SELECT client_id FROM oauth_code)
+            AND created_at < ?
           ORDER BY created_at LIMIT 1)",
     )
+    .bind(t - NEW_SECS)
     .execute(&st.db)
     .await?
     .rows_affected();
@@ -126,7 +159,7 @@ async fn make_room(st: &SharedState, t: i64) -> Result<(), RegisterError> {
         return Err(RegisterError::rejected(
             StatusCode::SERVICE_UNAVAILABLE,
             "temporarily_unavailable",
-            "too many apps are connected",
+            "too many apps are connected or connecting, try again in a few minutes",
         ));
     }
     Ok(())
