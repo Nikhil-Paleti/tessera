@@ -27,6 +27,10 @@ const IDLE_SECS: i64 = 90 * 24 * 3600;
 const MAX_GRANT_SECS: i64 = 365 * 24 * 3600;
 /// Two refreshes racing with the same token aren't theft: no revoking this soon after.
 const RACE_SECS: i64 = 30;
+/// A code turning up again this soon after its grant was made means someone raced
+/// the client for it. Much later it is more likely an old URL from a log or browser
+/// history, and revoking would only let whoever found it cut the connection.
+const CODE_REUSE_SECS: i64 = 600;
 const ACCESS_PREFIX: &str = "tsa_";
 const REFRESH_PREFIX: &str = "tso_";
 
@@ -228,7 +232,8 @@ enum Reused {
 
 /// Someone else holds a copy of a one-use secret, so the grant it led to is deleted
 /// and logged. Refresh reuse within [`RACE_SECS`] of the rotation is two racing
-/// refreshes, not theft, and is only refused.
+/// refreshes, not theft, and is only refused; a code reused more than
+/// [`CODE_REUSE_SECS`] after its grant is also only refused.
 async fn revoke(db: &SqlitePool, reused: Reused, hash: &str, ip: &str) -> Result<(), TokenError> {
     let (query, used_before, why) = match reused {
         Reused::RefreshToken => (
@@ -238,9 +243,9 @@ async fn revoke(db: &SqlitePool, reused: Reused, hash: &str, ip: &str) -> Result
             "an old refresh token was used again",
         ),
         Reused::Code => (
-            "DELETE FROM oauth_grant WHERE code_hash = ? AND last_used_at <= ?
+            "DELETE FROM oauth_grant WHERE code_hash = ? AND created_at >= ?
              RETURNING (SELECT name FROM oauth_client c WHERE c.client_id = oauth_grant.client_id), resource",
-            i64::MAX,
+            now() - CODE_REUSE_SECS,
             "a login code was used twice",
         ),
     };

@@ -30,6 +30,8 @@ The first public version. If you ran tessera before this, read "Upgrading" below
   page asks for it again if your sign-in is older.
 - Another site, even a sibling subdomain, can link to an app but can no longer frame,
   embed or fetch it with your session (browsers that send Fetch Metadata).
+- An OAuth code used twice ends its connection only within ten minutes of the approval;
+  later it is just refused, so an old code found in a log can't cut you off.
 - Licensed under AGPL-3.0-only.
 
 ### Removed

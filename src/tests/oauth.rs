@@ -368,6 +368,20 @@ async fn a_code_swapped_twice_ends_the_connection() {
     let access = first.json()["access_token"].as_str().unwrap().to_owned();
     assert_eq!(mcp(&app, &access).await, StatusCode::OK);
 
+    // An hour later the code turns up again (an old URL from a log, say): refused,
+    // but the connection stays.
+    let shift = |secs: i64| {
+        sqlx::query("UPDATE oauth_grant SET created_at = created_at + ?")
+            .bind(secs)
+            .execute(app.db())
+    };
+    shift(-3600).await.unwrap();
+    let late = swap_with(VERIFIER).await;
+    assert_eq!(late.json()["error"], "invalid_grant");
+    assert_eq!(mcp(&app, &access).await, StatusCode::OK);
+
+    // Within minutes of the grant, a second swap means the code leaked: it ends.
+    shift(3600).await.unwrap();
     let second = swap_with(VERIFIER).await;
     assert_eq!(second.json()["error"], "invalid_grant");
     assert_eq!(mcp(&app, &access).await, StatusCode::UNAUTHORIZED);
