@@ -199,6 +199,21 @@ async fn from_refresh(
     Ok(issued(&access, &refresh))
 }
 
+/// Remove expired codes and approvals that ran out (idle 90 days, or a year old).
+pub async fn sweep(db: &SqlitePool) -> Result<u64, sqlx::Error> {
+    let t = now();
+    let codes = sqlx::query("DELETE FROM oauth_code WHERE expires_at <= ?")
+        .bind(t)
+        .execute(db)
+        .await?;
+    let grants = sqlx::query("DELETE FROM oauth_grant WHERE last_used_at <= ? OR created_at <= ?")
+        .bind(t - IDLE_SECS)
+        .bind(t - MAX_GRANT_SECS)
+        .execute(db)
+        .await?;
+    Ok(codes.rows_affected() + grants.rows_affected())
+}
+
 /// A secret meant for one use came back.
 #[derive(Clone, Copy)]
 enum Reused {

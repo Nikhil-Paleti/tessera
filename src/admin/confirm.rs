@@ -27,19 +27,20 @@ const COOKIE: &str = "__Host-tessera_admin_ok";
 const DEV_COOKIE: &str = "tessera_admin_ok";
 const VALID: Duration = Duration::from_mins(5);
 
-/// Confirmations given in the last five minutes, by hash of their cookie value.
-pub struct Confirmations(Mutex<HashMap<String, Instant>>);
+/// Confirmations given in the last five minutes, by hash of their cookie value, with
+/// the passkey that gave each one.
+pub struct Confirmations(Mutex<HashMap<String, (Instant, i64)>>);
 
 impl Confirmations {
     pub fn new() -> Self {
         Self(Mutex::new(HashMap::new()))
     }
 
-    fn grant(&self) -> String {
+    fn grant(&self, passkey_id: i64) -> String {
         let token = random_token();
         let mut ok = self.0.lock().expect("confirm lock poisoned");
-        ok.retain(|_, at| at.elapsed() < VALID);
-        ok.insert(hash_token(&token), Instant::now());
+        ok.retain(|_, (at, _)| at.elapsed() < VALID);
+        ok.insert(hash_token(&token), (Instant::now(), passkey_id));
         token
     }
 
@@ -48,16 +49,18 @@ impl Confirmations {
         self.0.lock().expect("confirm lock poisoned").clear();
     }
 
-    fn holds(&self, token: &str) -> bool {
+    /// The passkey behind this confirmation, if it is still fresh.
+    fn holds(&self, token: &str) -> Option<i64> {
         let ok = self.0.lock().expect("confirm lock poisoned");
         ok.get(&hash_token(token))
-            .is_some_and(|at| at.elapsed() < VALID)
+            .filter(|(at, _)| at.elapsed() < VALID)
+            .map(|(_, passkey_id)| *passkey_id)
     }
 }
 
 /// `Ok` if this request may change access: a fresh confirmation, or no passkeys yet.
 pub async fn require(st: &SharedState, headers: &HeaderMap) -> Result<(), AppError> {
-    if confirmed(st, headers) || passkey_count(st).await? == 0 {
+    if confirmed(st, headers).await? || passkey_count(st).await? == 0 {
         return Ok(());
     }
     Err(AppError::Forbidden("confirm_required"))
@@ -69,14 +72,29 @@ pub async fn require_passkey(st: &SharedState, headers: &HeaderMap) -> Result<()
     if passkey_count(st).await? == 0 {
         return Err(AppError::BadRequest("add a passkey first"));
     }
-    if confirmed(st, headers) {
+    if confirmed(st, headers).await? {
         return Ok(());
     }
     Err(AppError::Forbidden("confirm_required"))
 }
 
-fn confirmed(st: &SharedState, headers: &HeaderMap) -> bool {
-    cookies(headers, cookie_name(st)).any(|t| st.confirmations.holds(t))
+/// A fresh confirmation whose passkey still exists. The check against the database
+/// matters when the passkey is removed from the server's shell, which can't reach
+/// this process's memory.
+async fn confirmed(st: &SharedState, headers: &HeaderMap) -> Result<bool, AppError> {
+    let ids: Vec<i64> = cookies(headers, cookie_name(st))
+        .filter_map(|t| st.confirmations.holds(t))
+        .collect();
+    for id in ids {
+        let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM passkey WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&st.db)
+            .await?;
+        if exists.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 async fn passkey_count(st: &SharedState) -> Result<i64, AppError> {
@@ -152,7 +170,7 @@ pub async fn finish(
     let set = format!(
         "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{secure}",
         cookie_name(&st),
-        st.confirmations.grant(),
+        st.confirmations.grant(stored.id),
         VALID.as_secs()
     );
     Ok(([(header::SET_COOKIE, set)], Json(json!({ "ok": true }))).into_response())
@@ -177,10 +195,10 @@ mod tests {
     #[test]
     fn confirmations_are_remembered_by_token() {
         let c = Confirmations::new();
-        let token = c.grant();
-        assert!(c.holds(&token));
-        assert!(!c.holds("forged"));
+        let token = c.grant(7);
+        assert_eq!(c.holds(&token), Some(7));
+        assert_eq!(c.holds("forged"), None);
         c.clear();
-        assert!(!c.holds(&token));
+        assert_eq!(c.holds(&token), None);
     }
 }

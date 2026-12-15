@@ -19,7 +19,7 @@ use crate::web::SharedState;
 
 pub use authorize::{decide as authorize_decide, page as authorize_page};
 pub use register::register;
-pub use token::{check_access, token};
+pub use token::{check_access, sweep, token};
 
 /// `GET /.well-known/oauth-authorization-server` on the tessera host.
 pub async fn server_metadata(State(st): State<SharedState>) -> Json<Value> {

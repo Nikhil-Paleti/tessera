@@ -138,6 +138,16 @@ fn cookie_values(headers: &HeaderMap) -> Vec<String> {
         .collect()
 }
 
+/// Remove sessions past their expiry. They already fail on use; this keeps the table
+/// small and the admin list true.
+pub async fn sweep(db: &SqlitePool) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query("DELETE FROM session WHERE expires_at <= ?")
+        .bind(now())
+        .execute(db)
+        .await?
+        .rows_affected())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

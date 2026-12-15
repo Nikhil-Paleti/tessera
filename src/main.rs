@@ -102,6 +102,7 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     if cfg.is_dev() {
         tracing::warn!("dev mode: anything on this machine can use the admin site");
     }
+    tokio::spawn(sweep(state.db.clone()));
 
     tokio::try_join!(
         run("login", cfg.listen, &cfg.origin, web::router(state.clone())),
@@ -113,6 +114,22 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         ),
     )?;
     Ok(())
+}
+
+/// Every hour, remove sessions, codes and OAuth approvals that have run out. They
+/// already stop working on their own; this keeps the tables small.
+async fn sweep(db: SqlitePool) {
+    let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
+    loop {
+        every.tick().await;
+        match tokio::try_join!(session::sweep(&db), oauth::sweep(&db)) {
+            Ok((0, 0)) => {}
+            Ok((sessions, oauth)) => {
+                tracing::info!("swept {sessions} sessions and {oauth} OAuth rows that ran out");
+            }
+            Err(e) => tracing::warn!("sweep failed: {e}"),
+        }
+    }
 }
 
 /// Ctrl-C, or SIGTERM from `systemctl stop`.

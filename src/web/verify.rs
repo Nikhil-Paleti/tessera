@@ -186,7 +186,13 @@ fn app_host(headers: &HeaderMap) -> String {
         .get("x-forwarded-host")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let without_port = host.rsplit_once(':').map_or(host, |(h, _)| h);
+    // `[2001:db8::1]:443` keeps its brackets; only a port after the last `]` goes.
+    let without_port = match host.strip_prefix('[') {
+        Some(rest) => rest
+            .split_once(']')
+            .map_or(host, |(ip, _)| &host[..ip.len() + 2]),
+        None => host.rsplit_once(':').map_or(host, |(h, _)| h),
+    };
     without_port.to_ascii_lowercase()
 }
 
@@ -366,6 +372,15 @@ mod tests {
             ("authorization", "Bearer tsr_abc"),
         ]);
         assert_eq!(app_host(&h), "app.example.com");
+        for (host, want) in [
+            ("[2001:DB8::1]:8443", "[2001:db8::1]"),
+            ("[2001:db8::1]", "[2001:db8::1]"),
+            ("app.example.com", "app.example.com"),
+        ] {
+            let mut h = HeaderMap::new();
+            h.insert("x-forwarded-host", HeaderValue::from_static(host));
+            assert_eq!(app_host(&h), want, "{host}");
+        }
         assert_eq!(app_method(&h), Method::DELETE);
         assert_eq!(bearer(&h), Some("tsr_abc"));
         assert_eq!(app_method(&HeaderMap::new()), Method::POST);
