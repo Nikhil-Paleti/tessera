@@ -28,6 +28,8 @@ The first public version. If you ran tessera before this, read "Upgrading" below
   `-` and `_`.
 - Allowing an OAuth connection needs a passkey used in the last ten minutes; the login
   page asks for it again if your sign-in is older.
+- Another site, even a sibling subdomain, can link to an app but can no longer frame,
+  embed or fetch it with your session (browsers that send Fetch Metadata).
 - Licensed under AGPL-3.0-only.
 
 ### Removed

@@ -52,7 +52,10 @@ with client IPs. Back the file up like any credential store.
   Caddy's access log. Each works once, for one app, for 60 seconds, and only while the
   session that made it lasts.
 - **`SameSite=Lax` cookies** are sent on top-level `GET` navigations from other sites.
-  Apps should keep `GET` free of side effects; tessera refuses cross-site writes.
+  Apps should keep `GET` free of side effects; tessera refuses cross-site writes, and
+  refuses frames, embeds and fetches from other sites (sibling subdomains included)
+  when the browser sends Fetch Metadata. Old browsers that don't are protected only by
+  the app's own `frame-ancestors`.
 - **No recovery codes**, by choice. Losing every device means running `tessera enroll`
   on the server.
 - **Tailscale is required** for the admin site; there's no other way in to it today.

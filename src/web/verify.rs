@@ -57,7 +57,7 @@ pub async fn verify(
         .await?
         .is_some()
     {
-        if !same_site_write(&headers) {
+        if !from_own_pages(&headers) {
             return Err(AppError::Forbidden("cross-site request"));
         }
         return Ok(allow(&st.cfg.user_name, "session", "-", "read-write"));
@@ -192,12 +192,23 @@ fn header_text(s: &str) -> String {
 /// A session may change things (any method but GET, HEAD, OPTIONS, and never a
 /// WebSocket upgrade) only from the app's own pages. Every subdomain is the same
 /// site, so `SameSite=Lax` alone lets one app's page post to another.
-fn same_site_write(headers: &HeaderMap) -> bool {
+///
+/// Reads from elsewhere are allowed only as a top-level page load (a link or a typed
+/// address). Another site may not frame, embed or fetch the app with your session:
+/// a page on a sibling subdomain gets the Lax cookie too, and a click inside a frame
+/// would count as the app's own.
+fn from_own_pages(headers: &HeaderMap) -> bool {
     let method = app_method(headers);
-    if matches!(method, Method::GET | Method::HEAD | Method::OPTIONS) {
-        return true;
-    }
     let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    if matches!(method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return match get("sec-fetch-site") {
+            None | Some("same-origin" | "none") => true,
+            Some(_) => {
+                get("sec-fetch-mode") == Some("navigate")
+                    && get("sec-fetch-dest") == Some("document")
+            }
+        };
+    }
     if let Some(site) = get("sec-fetch-site") {
         return matches!(site, "same-origin" | "none");
     }
@@ -323,29 +334,57 @@ mod tests {
             h
         };
         let post = ("x-forwarded-method", "POST");
-        assert!(same_site_write(&h(&[("x-forwarded-method", "GET")])));
-        assert!(same_site_write(&h(&[
+        assert!(from_own_pages(&h(&[("x-forwarded-method", "GET")])));
+        assert!(from_own_pages(&h(&[
             post,
             ("sec-fetch-site", "same-origin")
         ])));
-        assert!(!same_site_write(&h(&[
+        assert!(!from_own_pages(&h(&[
             post,
             ("sec-fetch-site", "same-site")
         ])));
-        assert!(!same_site_write(&h(&[
+        assert!(!from_own_pages(&h(&[
             post,
             ("origin", "https://evil.example.com")
         ])));
-        assert!(same_site_write(&h(&[
+        assert!(from_own_pages(&h(&[
             post,
             ("origin", "https://app.example.com")
         ])));
-        assert!(same_site_write(&h(&[post])));
-        assert!(!same_site_write(&h(&[
+        assert!(from_own_pages(&h(&[post])));
+        assert!(!from_own_pages(&h(&[
             ("x-forwarded-method", "GET"),
             ("upgrade", "websocket"),
             ("sec-fetch-site", "same-site")
         ])));
+    }
+
+    #[test]
+    fn other_sites_may_only_link_to_an_app() {
+        let get = |site: &'static str, mode: &'static str, dest: &'static str| {
+            let mut h = HeaderMap::new();
+            h.insert("x-forwarded-method", HeaderValue::from_static("GET"));
+            h.insert("sec-fetch-site", HeaderValue::from_static(site));
+            h.insert("sec-fetch-mode", HeaderValue::from_static(mode));
+            h.insert("sec-fetch-dest", HeaderValue::from_static(dest));
+            from_own_pages(&h)
+        };
+        // A link or a typed address, from anywhere.
+        assert!(get("cross-site", "navigate", "document"));
+        assert!(get("same-site", "navigate", "document"));
+        assert!(get("none", "navigate", "document"));
+        // The app's own pages may frame and fetch it.
+        assert!(get("same-origin", "navigate", "iframe"));
+        assert!(get("same-origin", "cors", "empty"));
+        // Another app's page may not frame, embed or fetch it.
+        assert!(!get("same-site", "navigate", "iframe"));
+        assert!(!get("same-site", "no-cors", "image"));
+        assert!(!get("same-site", "cors", "empty"));
+        assert!(!get("cross-site", "navigate", "iframe"));
+        // Browsers without Fetch Metadata, and other clients, are as before.
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-method", HeaderValue::from_static("GET"));
+        assert!(from_own_pages(&h));
     }
 
     #[test]
