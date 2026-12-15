@@ -88,7 +88,7 @@ const enrollToken = (() => {
 
 async function enroll() {
   requirePasskeys();
-  if (!enrollToken) throw new Error("This page needs the whole link that `tessera enroll` printed.");
+  if (!enrollToken) throw new Error("This page needs the whole link that `tessera setup` printed.");
   setStatus("Waiting for your passkey…");
   const { id, options } = await postJSON("/enroll/start", { token: enrollToken });
   const pk = options.publicKey;

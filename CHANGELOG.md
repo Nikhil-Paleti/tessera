@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- `tessera setup` prints the one-time passkey link and a QR code of it, so you can open
+  it on the same device or scan it with a phone. `tessera enroll` still works as
+  another name for it.
+
 ### Fixed
 
 - Signing out from an app now works. Apps send the browser to the login site's

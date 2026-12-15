@@ -61,10 +61,10 @@ notes.example.com {
 Add your first passkey on the server:
 
 ```sh
-tessera enroll --name "Laptop"
+tessera setup --name "Laptop"
 ```
 
-It prints a one-time link. Open it on your device within 15 minutes. If you ever lose every device, run it again.
+It prints a one-time link and a QR code of it. Open the link on the device that will hold the passkey, or scan the code with your phone, within 15 minutes. If you ever lose every device, run it again.
 
 tessera won't start with unsafe settings, and the error names the one to fix. The [deploy guide](deploy/README.md) has every step, the full Caddyfile and a systemd unit.
 

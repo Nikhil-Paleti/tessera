@@ -1,4 +1,4 @@
-//! The one-time link that adds a passkey: `tessera enroll --name Laptop` on the server
+//! The one-time link that adds a passkey: `tessera setup --name Laptop` on the server
 //! prints `https://auth.example.com/enroll#<token>`. Shell access to the server is the
 //! proof of ownership, so a new install needs no Tailscale for its first passkey, and
 //! losing every device needs no other recovery path.
@@ -109,7 +109,7 @@ pub async fn start(
     let Some(name) = name else {
         db::audit(&st.db, "enroll_link_refused", None, Some(&ip)).await;
         return Err(AppError::Unauthorized(
-            "this link was already used, has run out, or was replaced: run `tessera enroll` again",
+            "this link was already used, has run out, or was replaced: run `tessera setup` again",
         ));
     };
     db::audit(&st.db, "enroll_link_claimed", Some(&name), Some(&ip)).await;
@@ -137,7 +137,7 @@ pub async fn finish(
     }
     let ip = client_ip(&st.cfg, &headers, peer);
     let pending = st.enrollments.take(&req.id).ok_or(AppError::Unauthorized(
-        "timed out: run `tessera enroll` again for a new link",
+        "timed out: run `tessera setup` again for a new link",
     ))?;
     admin::store_passkey(
         &st,

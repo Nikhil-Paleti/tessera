@@ -224,7 +224,7 @@ whois` of the server itself answers `tagged-devices`.
 Run this on the server, as the user tessera runs as:
 
 ```sh
-tessera enroll --name "Laptop"
+tessera setup --name "Laptop"
 ```
 
 It prints a one-time link, `https://auth.example.com/enroll#…`. Open it on the device

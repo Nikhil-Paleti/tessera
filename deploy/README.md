@@ -63,7 +63,7 @@ with your domain throughout.
 7. Add your first passkey. On the server:
 
    ```sh
-   sudo sh -c 'set -a; . /etc/tessera/tessera.env; exec runuser -u tessera -- tessera enroll --name Laptop'
+   sudo sh -c 'set -a; . /etc/tessera/tessera.env; exec runuser -u tessera -- tessera setup --name Laptop'
    ```
 
    (The env file is root-only, so root reads it and runs tessera as its own user. The

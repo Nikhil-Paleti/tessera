@@ -1,5 +1,5 @@
 //! Add and remove passkeys. Passkeys are created here, with a passkey confirmation,
-//! or through a one-time `tessera enroll` link made on the server.
+//! or through a one-time `tessera setup` link made on the server.
 
 use std::net::SocketAddr;
 

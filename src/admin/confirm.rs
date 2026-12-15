@@ -3,7 +3,7 @@
 //! five minutes. Malware or a borrowed phone on the tailnet can't press a finger.
 //!
 //! There is no exception for a database with no passkeys: the first one comes from a
-//! `tessera enroll` link, made on the server.
+//! `tessera setup` link, made on the server.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -64,7 +64,7 @@ impl Confirmations {
 pub async fn require(st: &SharedState, headers: &HeaderMap) -> Result<(), AppError> {
     if passkey_count(st).await? == 0 {
         return Err(AppError::BadRequest(
-            "no passkeys yet: run `tessera enroll --name <device>` on the server",
+            "no passkeys yet: run `tessera setup --name <device>` on the server",
         ));
     }
     if confirmed(st, headers).await? {

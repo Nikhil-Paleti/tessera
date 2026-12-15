@@ -104,7 +104,7 @@ async function refresh() {
       p.name,
       `Added ${date(p.created_at)} · ${p.last_used_at ? `used ${ago(p.last_used_at)}` : "never used"}`,
       quiet("Remove", `Remove "${p.name}"? Browsers signed in with it are signed out.`, () => confirmed(() => send("DELETE", `/api/passkeys/${p.id}`))),
-    )), "No passkeys yet. Run tessera enroll --name Laptop on the server and open the link it prints.");
+    )), "No passkeys yet. Run tessera setup --name Laptop on the server and open the link it prints.");
 
   fill("sessions", data.sessions.map((s) =>
     row(

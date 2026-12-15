@@ -46,14 +46,34 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::Serve => serve(cli.config, db).await,
-        Command::Enroll { name } => {
+        Command::Setup { name } => {
             let link = web::enroll::make_link(&cli.config, &db, &name).await?;
-            println!("Open this on the device that will hold the passkey, within 15 minutes:");
+            println!("Open this link on the device that will hold the passkey, or scan the");
+            println!("QR code with your phone. It works once, within 15 minutes:");
+            println!();
             println!("{link}");
+            println!();
+            print!("{}", qr(link.as_str())?);
             Ok(())
         }
         Command::Passkeys { action } => passkeys(&db, action).await,
     }
+}
+
+/// `text` as a QR code drawn with block characters, two rows of modules per line.
+/// Light modules are drawn and dark ones left blank, so it reads as dark on light in
+/// the usual dark terminal; phone cameras also read it the other way round.
+fn qr(text: &str) -> anyhow::Result<String> {
+    use qrcode::render::unicode::Dense1x2;
+    let code = qrcode::QrCode::new(text.as_bytes())
+        .map_err(|e| anyhow::anyhow!("making the QR code: {e:?}"))?;
+    Ok(code
+        .render::<Dense1x2>()
+        .dark_color(Dense1x2::Light)
+        .light_color(Dense1x2::Dark)
+        .quiet_zone(true)
+        .build()
+        + "\n")
 }
 
 async fn passkeys(db: &SqlitePool, action: PasskeyAction) -> anyhow::Result<()> {
@@ -164,4 +184,25 @@ async fn run(name: &str, addr: SocketAddr, origin: &Url, app: axum::Router) -> a
     .with_graceful_shutdown(shutdown())
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod qr_tests {
+    #[test]
+    fn link_becomes_a_block_drawing() {
+        let drawn = super::qr("https://auth.example.com/enroll#abc").unwrap();
+        let lines: Vec<&str> = drawn.lines().collect();
+        // A version-3 code is 29 modules, plus a 4-module quiet zone on each side.
+        assert!(lines.len() >= 15, "{drawn}");
+        assert!(
+            lines
+                .iter()
+                .all(|l| l.chars().count() == lines[0].chars().count())
+        );
+        assert!(
+            drawn
+                .chars()
+                .all(|c| matches!(c, ' ' | '█' | '▀' | '▄' | '\n'))
+        );
+    }
 }

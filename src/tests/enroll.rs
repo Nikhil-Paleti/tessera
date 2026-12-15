@@ -1,4 +1,4 @@
-//! `tessera enroll`: the one-time link that adds a passkey.
+//! `tessera setup`: the one-time link that adds a passkey.
 
 use axum::http::StatusCode;
 use serde_json::json;
@@ -206,7 +206,7 @@ async fn the_admin_site_never_adds_a_first_passkey() {
             res.json()["error"]
                 .as_str()
                 .unwrap()
-                .contains("tessera enroll")
+                .contains("tessera setup")
         );
     }
 }

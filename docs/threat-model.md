@@ -34,7 +34,7 @@ tessera is only as safe as these:
 - **MCP servers honour `X-Tessera-Scope: read`.** MCP sends every call as a `POST`, so
   tessera can't tell reads from writes there.
 - **Root on the server is yours.** Root can read the database, the proxy key and every
-  app. Running `tessera enroll` on the server is the proof of ownership, by design.
+  app. Running `tessera setup` on the server is the proof of ownership, by design.
 - **Tailscale is trustworthy.** Its identity answers decide who reaches the admin site.
 - **Your passkey devices are yours.** Anyone who can unlock one can sign in.
 
@@ -56,6 +56,6 @@ with client IPs. Back the file up like any credential store.
   refuses frames, embeds and fetches from other sites (sibling subdomains included)
   when the browser sends Fetch Metadata. Old browsers that don't are protected only by
   the app's own `frame-ancestors`.
-- **No recovery codes**, by choice. Losing every device means running `tessera enroll`
+- **No recovery codes**, by choice. Losing every device means running `tessera setup`
   on the server.
 - **Tailscale is required** for the admin site; there's no other way in to it today.
