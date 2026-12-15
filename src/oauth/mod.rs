@@ -95,16 +95,13 @@ mod tests {
     fn resources_are_our_origins() {
         let cfg = Config::for_tests();
         assert_eq!(
-            resource_origin(&cfg, "https://mcp.nikhilpaleti.com/mcp").as_deref(),
-            Some("https://mcp.nikhilpaleti.com")
+            resource_origin(&cfg, "https://mcp.example.com/mcp").as_deref(),
+            Some("https://mcp.example.com")
         );
         assert_eq!(resource_origin(&cfg, "https://mcp.evil.example/mcp"), None);
-        assert_eq!(
-            resource_origin(&cfg, "https://slate.nikhilpaleti.com"),
-            None
-        );
-        assert_eq!(resource_origin(&cfg, "http://mcp.nikhilpaleti.com"), None);
+        assert_eq!(resource_origin(&cfg, "https://app.example.com"), None);
+        assert_eq!(resource_origin(&cfg, "http://mcp.example.com"), None);
         assert_eq!(resource_origin(&cfg, "not a url"), None);
-        assert_eq!(issuer(&cfg), "https://tessera.nikhilpaleti.com");
+        assert_eq!(issuer(&cfg), "https://auth.example.com");
     }
 }

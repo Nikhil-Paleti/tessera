@@ -265,11 +265,11 @@ mod tests {
 
     #[test]
     fn host_must_be_the_admin_name() {
-        let prod: Url = "https://admin.nikhilpaleti.com".parse().unwrap();
+        let prod: Url = "https://admin.example.com".parse().unwrap();
         let dev: Url = "http://localhost:7002".parse().unwrap();
         assert!(host_matches(
             &prod,
-            &with(header::HOST, "admin.nikhilpaleti.com")
+            &with(header::HOST, "admin.example.com")
         ));
         assert!(!host_matches(&prod, &with(header::HOST, "evil.example")));
         assert!(host_matches(&dev, &with(header::HOST, "localhost:7002")));
@@ -282,10 +282,10 @@ mod tests {
 
     #[test]
     fn changes_must_come_from_the_admin_page() {
-        let prod: Url = "https://admin.nikhilpaleti.com".parse().unwrap();
+        let prod: Url = "https://admin.example.com".parse().unwrap();
         assert!(origin_matches(
             &prod,
-            &with(header::ORIGIN, "https://admin.nikhilpaleti.com")
+            &with(header::ORIGIN, "https://admin.example.com")
         ));
         assert!(!origin_matches(
             &prod,

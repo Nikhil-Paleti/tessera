@@ -277,16 +277,15 @@ mod tests {
 
     #[test]
     fn next_allows_own_subdomains_only() {
-        let cfg =
-            Config::for_tests_at("https://tessera.nikhilpaleti.com", Some("nikhilpaleti.com"));
+        let cfg = Config::for_tests_at("https://auth.example.com", Some("example.com"));
         let ok = |u: &str| safe_next(&cfg, Some(u)) == u;
-        assert!(ok("https://slate.nikhilpaleti.com/notes?x=1"));
-        assert!(ok("https://nikhilpaleti.com/"));
+        assert!(ok("https://app.example.com/notes?x=1"));
+        assert!(ok("https://example.com/"));
         assert!(!ok("https://evil.example/"));
-        assert!(!ok("https://evilnikhilpaleti.com/"));
-        assert!(!ok("https://nikhilpaleti.com.evil.example/"));
-        assert!(!ok("http://slate.nikhilpaleti.com/"));
-        assert!(!ok("https://me@slate.nikhilpaleti.com/"));
+        assert!(!ok("https://evilexample.com/"));
+        assert!(!ok("https://example.com.evil.example/"));
+        assert!(!ok("http://app.example.com/"));
+        assert!(!ok("https://me@app.example.com/"));
         assert!(!ok("javascript:alert(1)"));
     }
 
@@ -310,7 +309,7 @@ mod tests {
 
     #[test]
     fn form_posts_must_come_from_our_origin() {
-        let origin: Url = "https://tessera.nikhilpaleti.com".parse().unwrap();
+        let origin: Url = "https://auth.example.com".parse().unwrap();
         let with = |name: &'static str, value: &'static str| {
             let mut h = HeaderMap::new();
             h.insert(name, HeaderValue::from_static(value));
@@ -318,13 +317,13 @@ mod tests {
         };
         assert!(same_origin(
             &origin,
-            &with("origin", "https://tessera.nikhilpaleti.com")
+            &with("origin", "https://auth.example.com")
         ));
         assert!(same_origin(&origin, &with("sec-fetch-site", "same-origin")));
         assert!(!same_origin(&origin, &with("origin", "null")));
         assert!(!same_origin(
             &origin,
-            &with("origin", "https://slate.nikhilpaleti.com")
+            &with("origin", "https://app.example.com")
         ));
         assert!(!same_origin(&origin, &with("sec-fetch-site", "same-site")));
         assert!(!same_origin(&origin, &HeaderMap::new()));

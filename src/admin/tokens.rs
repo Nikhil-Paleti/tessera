@@ -43,7 +43,7 @@ pub async fn create(
     }
     if !tokens::valid_app(&app) {
         return Err(AppError::BadRequest(
-            "app must be a host name, e.g. slate.nikhilpaleti.com",
+            "app must be a host name, e.g. app.example.com",
         ));
     }
     if !matches!(req.scope.as_str(), "read" | "read-write") {

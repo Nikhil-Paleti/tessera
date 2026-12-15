@@ -1,6 +1,6 @@
 # tessera
 
-Passkey-only login for my apps on `*.nikhilpaleti.com`. Rust, single binary, SQLite.
+Passkey-only login for your apps on `*.example.com`. Rust, single binary, SQLite.
 
 ## Run locally
 
@@ -17,15 +17,15 @@ cargo run -- --dev serve
 |---|---|---|
 | `TESSERA_LISTEN` | `127.0.0.1:7000` | same |
 | `TESSERA_DB` | `tessera.db` | `/var/lib/tessera/tessera.db` |
-| `TESSERA_RP_ID` | `localhost` | `nikhilpaleti.com` |
-| `TESSERA_ORIGIN` | `http://localhost:7000` | `https://tessera.nikhilpaleti.com` |
-| `TESSERA_COOKIE_DOMAIN` | unset | `nikhilpaleti.com` |
+| `TESSERA_RP_ID` | `localhost` | `example.com` |
+| `TESSERA_ORIGIN` | `http://localhost:7000` | `https://auth.example.com` |
+| `TESSERA_COOKIE_DOMAIN` | unset | `example.com` |
 | `TESSERA_ADMIN_LISTEN` | `127.0.0.1:7002` | same |
-| `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.nikhilpaleti.com` |
+| `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.example.com` |
 | `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
 | `TESSERA_ADMIN_PROXY_KEY` | unset | 32+ random characters, also given to Caddy |
 | `TESSERA_ADMIN_PROXY_KEY_FILE` | unset | Or read the key from this file (`chmod 600`); never pass it as a flag |
-| `TESSERA_MCP_RESOURCES` | unset | `https://mcp.nikhilpaleti.com` (comma-separated) |
+| `TESSERA_MCP_RESOURCES` | unset | `https://mcp.example.com` (comma-separated) |
 | `TESSERA_OAUTH_REDIRECTS` | Claude's and Antigravity's callbacks | same (empty for loopback clients only) |
 | `TESSERA_DEV` | unset | unset (`--dev` for local development only) |
 | `TESSERA_USER_NAME` | `owner` | your name (plain ASCII) |
@@ -42,7 +42,7 @@ and tokens bound to one MCP server. Each MCP host sends its OAuth metadata path 
 tessera and checks every other request with `/verify/mcp`:
 
 ```
-mcp.nikhilpaleti.com {
+mcp.example.com {
 	handle /.well-known/oauth-protected-resource* {
 		reverse_proxy 127.0.0.1:7000
 	}
@@ -65,7 +65,7 @@ mcp.nikhilpaleti.com {
 ```
 
 List every MCP host in `TESSERA_MCP_RESOURCES`; OAuth tokens work on those hosts only.
-Add `https://mcp.nikhilpaleti.com/mcp` as a connector in Claude; it will send you to
+Add `https://mcp.example.com/mcp` as a connector in Claude; it will send you to
 tessera to sign in with your passkey and allow it. Approved apps are listed, and can be
 disconnected, on the admin site.
 
@@ -89,7 +89,7 @@ server could claim any client IP. Keep the key in root-only files (`chmod 600`) 
 Caddy and tessera:
 
 ```
-admin.nikhilpaleti.com {
+admin.example.com {
 	bind <tailscale IP>
 	reverse_proxy 127.0.0.1:7002 {
 		header_up X-Tessera-Admin-Key {env.TESSERA_ADMIN_PROXY_KEY}
@@ -135,7 +135,7 @@ whois` of the server itself answers `tagged-devices`.
 	}
 }
 
-slate.nikhilpaleti.com {
+app.example.com {
 	import tessera
 	reverse_proxy 127.0.0.1:8001 {
 		# The session cookie opens every app; the app itself never needs it.
@@ -153,7 +153,7 @@ slate.nikhilpaleti.com {
 - Keep `/verify` and `/verify/mcp` off the public tessera site:
 
 ```
-tessera.nikhilpaleti.com {
+auth.example.com {
 	@internal path /verify /verify/*
 	respond @internal 404
 	reverse_proxy 127.0.0.1:7000

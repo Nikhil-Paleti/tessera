@@ -27,7 +27,7 @@ fn scope_allows(scope: &str, method: &Method) -> bool {
     }
 }
 
-/// An app is named by its host, e.g. `slate.nikhilpaleti.com`.
+/// An app is named by its host, e.g. `app.example.com`.
 pub fn valid_app(app: &str) -> bool {
     (1..=253).contains(&app.len())
         && app
@@ -107,13 +107,13 @@ mod tests {
 
     #[test]
     fn apps_are_plain_host_names() {
-        assert!(valid_app("slate.nikhilpaleti.com"));
+        assert!(valid_app("app.example.com"));
         assert!(valid_app("localhost"));
         assert!(!valid_app(""));
-        assert!(!valid_app("Slate.nikhilpaleti.com"));
-        assert!(!valid_app("slate.nikhilpaleti.com:443"));
-        assert!(!valid_app("https://slate.nikhilpaleti.com"));
-        assert!(!valid_app(".nikhilpaleti.com"));
+        assert!(!valid_app("App.example.com"));
+        assert!(!valid_app("app.example.com:443"));
+        assert!(!valid_app("https://app.example.com"));
+        assert!(!valid_app(".example.com"));
     }
 
     #[test]

@@ -48,7 +48,7 @@ pub struct Config {
     #[arg(long, env = "TESSERA_DB", default_value = "tessera.db", global = true)]
     pub db: PathBuf,
 
-    /// WebAuthn relying-party ID. `localhost` for dev, `nikhilpaleti.com` in prod.
+    /// WebAuthn relying-party ID. `localhost` for dev, `example.com` in prod.
     #[arg(
         long,
         env = "TESSERA_RP_ID",
@@ -57,7 +57,7 @@ pub struct Config {
     )]
     pub rp_id: String,
 
-    /// Public origin of the login page, e.g. `https://tessera.nikhilpaleti.com`.
+    /// Public origin of the login page, e.g. `https://auth.example.com`.
     #[arg(
         long,
         env = "TESSERA_ORIGIN",
@@ -66,7 +66,7 @@ pub struct Config {
     )]
     pub origin: Url,
 
-    /// Cookie `Domain`, e.g. `nikhilpaleti.com` to share the session across subdomains.
+    /// Cookie `Domain`, e.g. `example.com` to share the session across subdomains.
     /// Leave unset in dev (host-only cookie).
     #[arg(long, env = "TESSERA_COOKIE_DOMAIN", global = true)]
     pub cookie_domain: Option<String>,
@@ -80,7 +80,7 @@ pub struct Config {
     )]
     pub admin_listen: SocketAddr,
 
-    /// Public origin of the admin site, e.g. `https://admin.nikhilpaleti.com`.
+    /// Public origin of the admin site, e.g. `https://admin.example.com`.
     #[arg(
         long,
         env = "TESSERA_ADMIN_ORIGIN",
@@ -120,7 +120,7 @@ pub struct Config {
     pub oauth_redirects: Vec<String>,
 
     /// MCP servers that OAuth clients may get tokens for, as origins, e.g.
-    /// `https://mcp.nikhilpaleti.com`. Other apps never accept OAuth tokens.
+    /// `https://mcp.example.com`. Other apps never accept OAuth tokens.
     #[arg(
         long,
         env = "TESSERA_MCP_RESOURCES",
@@ -322,25 +322,25 @@ fn read_secret_file(path: &std::path::Path) -> anyhow::Result<Secret> {
 
 #[cfg(test)]
 impl Config {
-    /// Production-like settings for tests: `https://tessera.nikhilpaleti.com`.
+    /// Production-like settings for tests: `https://auth.example.com`.
     pub fn for_tests() -> Self {
-        Self::for_tests_at("https://tessera.nikhilpaleti.com", Some("nikhilpaleti.com"))
+        Self::for_tests_at("https://auth.example.com", Some("example.com"))
     }
 
     pub fn for_tests_at(origin: &str, cookie_domain: Option<&str>) -> Self {
         Self {
             listen: "127.0.0.1:7000".parse().unwrap(),
             db: "tessera.db".into(),
-            rp_id: "nikhilpaleti.com".into(),
+            rp_id: "example.com".into(),
             origin: origin.parse().unwrap(),
             cookie_domain: cookie_domain.map(Into::into),
             admin_listen: "127.0.0.1:7002".parse().unwrap(),
-            admin_origin: "https://admin.nikhilpaleti.com".parse().unwrap(),
+            admin_origin: "https://admin.example.com".parse().unwrap(),
             admin_login: Some("owner@example.com".into()),
             admin_proxy_key_file: None,
             admin_proxy_key: Some(Secret::new("k".repeat(32))),
             oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
-            mcp_resources: vec!["https://mcp.nikhilpaleti.com".parse().unwrap()],
+            mcp_resources: vec!["https://mcp.example.com".parse().unwrap()],
             tailscale: "/usr/bin/tailscale".into(),
             dev: false,
             user_name: "owner".into(),

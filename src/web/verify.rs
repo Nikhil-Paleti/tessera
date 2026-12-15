@@ -108,7 +108,7 @@ fn metadata_suffix(headers: &HeaderMap) -> String {
     }
 }
 
-/// The app's origin, e.g. `https://mcp.nikhilpaleti.com`, if it is one of our MCP servers.
+/// The app's origin, e.g. `https://mcp.example.com`, if it is one of our MCP servers.
 fn app_origin(cfg: &Config, headers: &HeaderMap) -> Option<String> {
     let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let url = format!(
@@ -251,7 +251,7 @@ mod tests {
             h.insert("x-forwarded-proto", HeaderValue::from_static("https"));
             h.insert(
                 "x-forwarded-host",
-                HeaderValue::from_static("slate.nikhilpaleti.com"),
+                HeaderValue::from_static("app.example.com"),
             );
             for (k, v) in pairs {
                 h.insert(*k, HeaderValue::from_static(v));
@@ -270,11 +270,11 @@ mod tests {
         ])));
         assert!(!same_site_write(&h(&[
             post,
-            ("origin", "https://evil.nikhilpaleti.com")
+            ("origin", "https://evil.example.com")
         ])));
         assert!(same_site_write(&h(&[
             post,
-            ("origin", "https://slate.nikhilpaleti.com")
+            ("origin", "https://app.example.com")
         ])));
         assert!(same_site_write(&h(&[post])));
         assert!(!same_site_write(&h(&[
@@ -337,12 +337,12 @@ mod tests {
     fn login_url_carries_the_original_page() {
         let h = headers(&[
             ("x-forwarded-proto", "https"),
-            ("x-forwarded-host", "slate.nikhilpaleti.com"),
+            ("x-forwarded-host", "app.example.com"),
             ("x-forwarded-uri", "/notes?id=7"),
         ]);
         assert_eq!(
             login_url(&Config::for_tests(), &h).as_str(),
-            "https://tessera.nikhilpaleti.com/login?next=https%3A%2F%2Fslate.nikhilpaleti.com%2Fnotes%3Fid%3D7"
+            "https://auth.example.com/login?next=https%3A%2F%2Fapp.example.com%2Fnotes%3Fid%3D7"
         );
     }
 
@@ -354,18 +354,18 @@ mod tests {
         ]);
         assert_eq!(
             login_url(&Config::for_tests(), &h).as_str(),
-            "https://tessera.nikhilpaleti.com/login"
+            "https://auth.example.com/login"
         );
     }
 
     #[test]
     fn reads_app_host_method_and_bearer() {
         let h = headers(&[
-            ("x-forwarded-host", "Slate.nikhilpaleti.com:443"),
+            ("x-forwarded-host", "App.example.com:443"),
             ("x-forwarded-method", "DELETE"),
             ("authorization", "Bearer tsr_abc"),
         ]);
-        assert_eq!(app_host(&h), "slate.nikhilpaleti.com");
+        assert_eq!(app_host(&h), "app.example.com");
         assert_eq!(app_method(&h), Method::DELETE);
         assert_eq!(bearer(&h), Some("tsr_abc"));
         assert_eq!(app_method(&HeaderMap::new()), Method::POST);
