@@ -86,8 +86,8 @@ pub async fn token(
         return Err(TokenError::Client);
     }
     match req.grant_type.as_str() {
-        "authorization_code" => from_code(&st, &req, &client_ip(&headers, peer)).await,
-        "refresh_token" => from_refresh(&st, &req, &client_ip(&headers, peer)).await,
+        "authorization_code" => from_code(&st, &req, &client_ip(&st.cfg, &headers, peer)).await,
+        "refresh_token" => from_refresh(&st, &req, &client_ip(&st.cfg, &headers, peer)).await,
         _ => Err(TokenError::Grant("unsupported_grant_type")),
     }
 }

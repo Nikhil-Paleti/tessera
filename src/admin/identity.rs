@@ -32,7 +32,7 @@ pub async fn admin_login(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) ->
     if !from_caddy(cfg, headers) {
         return None;
     }
-    let ip: IpAddr = client_ip(headers, peer).parse().ok()?;
+    let ip: IpAddr = client_ip(cfg, headers, peer).parse().ok()?;
     if own_ips(cfg).await?.contains(&ip) {
         // This server's node belongs to the same login, so anything running here would pass.
         return None;

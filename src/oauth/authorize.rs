@@ -157,7 +157,7 @@ pub async fn decide(
         &st.db,
         "connection_allowed",
         Some(&detail),
-        Some(&client_ip(&headers, peer)),
+        Some(&client_ip(&st.cfg, &headers, peer)),
     )
     .await;
     Ok(back_to_client(

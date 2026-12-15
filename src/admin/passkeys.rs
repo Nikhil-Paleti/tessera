@@ -79,7 +79,7 @@ pub async fn finish(
 ) -> Result<StatusCode, AppError> {
     // Again: a first-passkey enrolment started with none must not finish once one exists.
     confirm::require(&st, &headers).await?;
-    let ip = client_ip(&headers, peer);
+    let ip = client_ip(&st.cfg, &headers, peer);
     let pending = st
         .enrollments
         .take(&req.id)
@@ -124,7 +124,7 @@ pub async fn remove(
         &st.db,
         "passkey_removed",
         Some(&detail),
-        Some(&client_ip(&headers, peer)),
+        Some(&client_ip(&st.cfg, &headers, peer)),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)

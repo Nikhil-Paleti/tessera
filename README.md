@@ -27,6 +27,7 @@ cargo run -- --dev serve
 | `TESSERA_ADMIN_PROXY_KEY_FILE` | unset | Or read the key from this file (`chmod 600`); never pass it as a flag |
 | `TESSERA_MCP_RESOURCES` | unset | `https://mcp.example.com` (comma-separated) |
 | `TESSERA_OAUTH_REDIRECTS` | Claude's and Antigravity's callbacks | same (empty for loopback clients only) |
+| `TESSERA_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128` | same; proxies whose `X-Forwarded-For` is believed |
 | `TESSERA_DEV` | unset | unset (`--dev` for local development only) |
 | `TESSERA_USER_NAME` | `owner` | your name (plain ASCII) |
 | `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | `command -v tailscale` |

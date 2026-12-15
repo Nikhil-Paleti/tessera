@@ -207,7 +207,7 @@ async fn end_session(
         &st.db,
         "signed_out",
         Some(&detail),
-        Some(&client_ip(&headers, peer)),
+        Some(&client_ip(&st.cfg, &headers, peer)),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
@@ -231,7 +231,7 @@ async fn end_connection(
         &st.db,
         "connection_revoked",
         Some(&detail),
-        Some(&client_ip(&headers, peer)),
+        Some(&client_ip(&st.cfg, &headers, peer)),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
@@ -249,7 +249,7 @@ async fn end_all_sessions(
         &st.db,
         "signed_out",
         Some(&detail),
-        Some(&client_ip(&headers, peer)),
+        Some(&client_ip(&st.cfg, &headers, peer)),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)

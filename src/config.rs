@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
@@ -105,6 +105,18 @@ pub struct Config {
     #[arg(skip)]
     pub admin_proxy_key: Option<Secret>,
 
+    /// Proxies whose `X-Forwarded-For` tessera believes, as addresses or CIDR ranges.
+    /// Loopback by default, for Caddy on the same machine. Add a CDN's ranges only if it
+    /// sits in front of Caddy and Caddy keeps its header.
+    #[arg(
+        long,
+        env = "TESSERA_TRUSTED_PROXIES",
+        value_delimiter = ',',
+        default_value = "127.0.0.0/8,::1/128",
+        global = true
+    )]
+    pub trusted_proxies: Vec<IpNet>,
+
     /// The only `https` redirect URIs OAuth clients may register (loopback is always
     /// allowed, which covers Claude Code, Codex and Cursor). Others could pose as a
     /// known agent on the consent page and collect codes. The default is Claude's web
@@ -158,6 +170,46 @@ const DEFAULT_OAUTH_REDIRECTS: &str = "https://claude.ai/api/mcp/auth_callback,\
 https://claude.com/api/mcp/auth_callback,\
 https://antigravity.google/oauth-callback,\
 https://antigravity.google.com/oauth/callback";
+
+/// An address range such as `10.0.0.0/8`, or one address.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IpNet {
+    addr: IpAddr,
+    prefix: u8,
+}
+
+impl IpNet {
+    pub fn contains(&self, ip: IpAddr) -> bool {
+        let bits = |ip: IpAddr| match ip.to_canonical() {
+            IpAddr::V4(v4) => (u128::from(u32::from(v4)), 32),
+            IpAddr::V6(v6) => (u128::from(v6), 128),
+        };
+        let (net, net_len) = bits(self.addr);
+        let (ip, ip_len) = bits(ip);
+        let shift = net_len - u32::from(self.prefix);
+        net_len == ip_len && (shift == 128 || net >> shift == ip >> shift)
+    }
+}
+
+impl std::str::FromStr for IpNet {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let bad = || format!("{s:?} is not an address or a range like 10.0.0.0/8");
+        let (addr, prefix) = match s.trim().split_once('/') {
+            Some((addr, len)) => (addr, Some(len)),
+            None => (s.trim(), None),
+        };
+        let addr: IpAddr = addr.parse().map_err(|_| bad())?;
+        let addr = addr.to_canonical();
+        let max = if addr.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            Some(len) => len.parse().ok().filter(|l| *l <= max).ok_or_else(bad)?,
+            None => max,
+        };
+        Ok(Self { addr, prefix })
+    }
+}
 
 /// A secret that never shows up in `{:?}` output or logs.
 #[derive(Clone)]
@@ -276,6 +328,10 @@ impl Config {
         Ok(())
     }
 
+    pub fn is_trusted_proxy(&self, ip: IpAddr) -> bool {
+        self.trusted_proxies.iter().any(|net| net.contains(ip))
+    }
+
     pub fn secure_cookies(&self) -> bool {
         self.origin.scheme() == "https"
     }
@@ -360,6 +416,7 @@ impl Config {
             admin_proxy_key_file: None,
             admin_proxy_key: Some(Secret::new("k".repeat(32))),
             oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
+            trusted_proxies: vec!["127.0.0.0/8".parse().unwrap(), "::1".parse().unwrap()],
             mcp_resources: vec!["https://mcp.example.com".parse().unwrap()],
             tailscale: "/usr/bin/tailscale".into(),
             dev: false,
@@ -420,6 +477,25 @@ mod tests {
         assert!(refused(|c| {
             c.oauth_redirects = vec!["http://a.example/cb".into()];
         }));
+    }
+
+    #[test]
+    fn ip_ranges() {
+        let net = |s: &str| s.parse::<IpNet>().unwrap();
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert!(net("127.0.0.0/8").contains(ip("127.9.9.9")));
+        assert!(net("127.0.0.0/8").contains(ip("::ffff:127.0.0.1")));
+        assert!(!net("127.0.0.0/8").contains(ip("128.0.0.1")));
+        assert!(net("::1/128").contains(ip("::1")));
+        assert!(!net("::1/128").contains(ip("::2")));
+        assert!(net("10.1.2.3").contains(ip("10.1.2.3")));
+        assert!(!net("10.1.2.3").contains(ip("10.1.2.4")));
+        assert!(net("0.0.0.0/0").contains(ip("8.8.8.8")));
+        assert!(!net("0.0.0.0/0").contains(ip("::8")));
+        assert!(net("2001:db8::/32").contains(ip("2001:db8:1::5")));
+        for bad in ["", "10.0.0.0/33", "::/129", "10.0.0.0/x", "example.com"] {
+            assert!(bad.parse::<IpNet>().is_err(), "{bad}");
+        }
     }
 
     #[test]

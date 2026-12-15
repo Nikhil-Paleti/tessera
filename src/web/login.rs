@@ -49,7 +49,7 @@ pub async fn start(
         .webauthn
         .start_passkey_authentication(&passkeys)
         .map_err(|e| AppError::Internal(format!("start authentication: {e}")))?;
-    let client = pending::client_key(&client_ip(&headers, peer));
+    let client = pending::client_key(&client_ip(&st.cfg, &headers, peer));
     let id = st.logins.insert(&client, state);
     Ok(Json(json!({ "id": id, "options": options })).into_response())
 }
@@ -68,7 +68,7 @@ pub async fn finish(
     headers: HeaderMap,
     Json(req): Json<FinishRequest>,
 ) -> Result<Response, AppError> {
-    let ip = client_ip(&headers, peer);
+    let ip = client_ip(&st.cfg, &headers, peer);
     let state = st
         .logins
         .take(&req.id)

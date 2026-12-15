@@ -54,7 +54,7 @@ pub async fn register(
         ));
     }
     // Grouped like sign-in ceremonies: one IPv6 /64 is one client.
-    let ip = crate::pending::client_key(&client_ip(&headers, peer));
+    let ip = crate::pending::client_key(&client_ip(&st.cfg, &headers, peer));
     let t = now();
     let recent: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM oauth_client WHERE ip = ? AND created_at > ?")

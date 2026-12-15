@@ -121,7 +121,7 @@ pub async fn finish(
     headers: HeaderMap,
     Json(req): Json<FinishRequest>,
 ) -> Result<Response, AppError> {
-    let ip = client_ip(&headers, peer);
+    let ip = client_ip(&st.cfg, &headers, peer);
     let state = st
         .admin_checks
         .take(&req.id)

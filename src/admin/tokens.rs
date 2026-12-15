@@ -73,7 +73,7 @@ pub async fn create(
         &st.db,
         "token_created",
         Some(&detail),
-        Some(&client_ip(&headers, peer)),
+        Some(&client_ip(&st.cfg, &headers, peer)),
     )
     .await;
     Ok(Json(json!({ "token": secret })))
@@ -97,7 +97,7 @@ pub async fn revoke(
         &st.db,
         "token_revoked",
         Some(&detail),
-        Some(&client_ip(&headers, peer)),
+        Some(&client_ip(&st.cfg, &headers, peer)),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)

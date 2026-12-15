@@ -1,7 +1,7 @@
 mod login;
 mod verify;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::Router;
@@ -131,7 +131,7 @@ async fn logout(
             &st.db,
             "logout",
             Some(&s.passkey_name),
-            Some(&client_ip(&headers, peer)),
+            Some(&client_ip(&st.cfg, &headers, peer)),
         )
         .await;
     }
@@ -185,20 +185,32 @@ async fn css() -> impl IntoResponse {
     )
 }
 
-/// Client IP for the audit log. Behind Caddy (a loopback peer) use the last
-/// `X-Forwarded-For` entry, which Caddy sets; otherwise the socket peer.
-pub fn client_ip(headers: &HeaderMap, peer: SocketAddr) -> String {
-    if peer.ip().is_loopback()
-        && let Some(ip) = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.rsplit(',').next())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-    {
-        return ip.to_owned();
+/// The client's IP, for the audit log, rate limits and the admin check. A request
+/// from a trusted proxy (`TESSERA_TRUSTED_PROXIES`, loopback by default) is read from
+/// `X-Forwarded-For`, right to left, skipping trusted proxies; the first other address
+/// is the client. Anyone can write the left part of the header, so it is never read
+/// past that. Any other request is its socket peer.
+pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) -> String {
+    if !cfg.is_trusted_proxy(peer.ip()) {
+        return peer.ip().to_string();
     }
-    peer.ip().to_string()
+    let forwarded: Vec<IpAddr> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(|ip| ip.trim().parse())
+        .collect::<Result<_, _>>()
+        // A garbled header: don't guess, use the proxy itself.
+        .unwrap_or_default();
+    forwarded
+        .iter()
+        .rev()
+        .find(|ip| !cfg.is_trusted_proxy(**ip))
+        .or(forwarded.first())
+        .copied()
+        .unwrap_or(peer.ip())
+        .to_string()
 }
 
 pub fn user_agent(headers: &HeaderMap) -> Option<&str> {
@@ -336,13 +348,30 @@ mod tests {
     }
 
     #[test]
-    fn client_ip_trusts_forwarded_only_from_loopback() {
+    fn client_ip_trusts_forwarded_only_from_trusted_proxies() {
+        let cfg = Config::for_tests();
+        let ip = |xff: &str, peer: &str| {
+            let mut h = HeaderMap::new();
+            h.insert("x-forwarded-for", HeaderValue::from_str(xff).unwrap());
+            client_ip(&cfg, &h, peer.parse().unwrap())
+        };
+        assert_eq!(ip("1.2.3.4, 5.6.7.8", "127.0.0.1:9"), "5.6.7.8");
+        assert_eq!(ip("1.2.3.4, 5.6.7.8", "10.0.0.1:9"), "10.0.0.1");
+        assert_eq!(ip("1.2.3.4, 127.0.0.1", "127.0.0.1:9"), "1.2.3.4");
+        assert_eq!(ip("1.2.3.4, ::1", "[::1]:9"), "1.2.3.4");
+        assert_eq!(ip("1.2.3.4, nonsense", "127.0.0.1:9"), "127.0.0.1");
+        assert_eq!(ip("", "127.0.0.1:9"), "127.0.0.1");
+
+        let mut cdn = Config::for_tests();
+        cdn.trusted_proxies.push("203.0.113.0/24".parse().unwrap());
         let mut h = HeaderMap::new();
         h.insert(
             "x-forwarded-for",
-            HeaderValue::from_static("1.2.3.4, 5.6.7.8"),
+            HeaderValue::from_static("9.9.9.9, 1.2.3.4, 203.0.113.5"),
         );
-        assert_eq!(client_ip(&h, "127.0.0.1:9".parse().unwrap()), "5.6.7.8");
-        assert_eq!(client_ip(&h, "10.0.0.1:9".parse().unwrap()), "10.0.0.1");
+        assert_eq!(
+            client_ip(&cdn, &h, "127.0.0.1:9".parse().unwrap()),
+            "1.2.3.4"
+        );
     }
 }
