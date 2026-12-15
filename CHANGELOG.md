@@ -24,6 +24,8 @@ The first public version. If you ran tessera before this, read "Upgrading" below
 - `X-Forwarded-For` is read only from `TESSERA_TRUSTED_PROXIES`, right to left.
 - The admin proxy key is read from the environment or a file only, never a flag.
 - tessera refuses to start without Tailscale or with unsafe settings.
+- `/verify` refuses a request that carries its own `X-Tessera-*` header in any mix of
+  `-` and `_`.
 - Licensed under AGPL-3.0-only.
 
 ### Removed
@@ -35,7 +37,9 @@ The first public version. If you ran tessera before this, read "Upgrading" below
 1. Back up the database.
 2. Point Caddy's `forward_auth` at `127.0.0.1:7001` instead of 7000.
 3. List every app in `TESSERA_APPS`, remove `TESSERA_COOKIE_DOMAIN`, and change each
-   app's cookie strip line to the one in [`deploy/Caddyfile`](deploy/Caddyfile).
+   app's cookie strip line to the one in [`deploy/Caddyfile`](deploy/Caddyfile). Copy
+   its two new `request_header` lines (`-X-Tessera_*`, `-X_Tessera-*`) and
+   `header_up -Authorization` too.
 4. Restart. Everyone is signed out once.
 5. A hardware security key added before this release may not sign in on its own:
    remove it on the admin site and add it again. Phone and laptop passkeys keep working.

@@ -107,6 +107,8 @@ mcp.example.com {
 			# Drop any identity headers the client sent, then ask tessera.
 			request_header -X-Tessera-*
 			request_header -X_Tessera_*
+			request_header -X-Tessera_*
+			request_header -X_Tessera-*
 			forward_auth 127.0.0.1:7001 {
 				uri /verify/mcp
 				copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
@@ -207,6 +209,8 @@ steps, is in [`deploy/`](deploy/README.md).
 	route {
 		request_header -X-Tessera-*
 		request_header -X_Tessera_*
+		request_header -X-Tessera_*
+		request_header -X_Tessera-*
 		forward_auth 127.0.0.1:7001 {
 			uri /verify
 			copy_headers X-Tessera-User X-Tessera-Via X-Tessera-Token X-Tessera-Scope
@@ -218,15 +222,18 @@ app.example.com {
 	# Listed in TESSERA_APPS.
 	import tessera
 	reverse_proxy 127.0.0.1:8001 {
-		# tessera's cookie for this app; the app itself never needs it.
+		# tessera's cookie for this app, and an agent's tessera token: the app never needs them.
 		header_up Cookie "(^|;\s*)__Host-tessera_app=[^;]*(;\s*)?" "$1"
+		header_up -Authorization
 	}
 }
 ```
 
 - Apps trust only the exact `X-Tessera-User` and `X-Tessera-Via` headers. Caddy drops
-  any the client sent (including `X_Tessera_*`, which CGI and PHP read the same way), and
-  tessera always sets all four, or refuses.
+  any the client sent, in every mix of `-` and `_` (CGI, PHP and WSGI read them the same
+  way), and tessera always sets all four, or refuses a request that still carries one.
+- An app that takes its own `Authorization` header can keep it by leaving out
+  `header_up -Authorization`; otherwise drop it, so agent tokens never reach the app.
 - An app must listen on `127.0.0.1` only. The headers prove nothing to a request that
   skips Caddy, so anything else on the server that can reach the app's port (another
   container, a process tricked into fetching a URL) could claim to be you.
