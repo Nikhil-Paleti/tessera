@@ -113,7 +113,7 @@ pub struct Config {
     pub admin_origin: Url,
 
     /// The Tailscale login allowed into the admin site (the `LoginName` from `tailscale whois`).
-    /// Unset: only this machine, and only in dev.
+    /// Unset: Tailscale isn't used for the admin site.
     #[arg(long, env = "TESSERA_ADMIN_LOGIN", global = true)]
     pub admin_login: Option<String>,
 
@@ -199,7 +199,8 @@ pub struct Config {
     )]
     pub tailscale: PathBuf,
 
-    /// Local development: passkeys on `localhost`, and this machine is the admin.
+    /// Local development: passkeys on `localhost` and plain http. The admin site still
+    /// asks for a passkey.
     #[arg(long, env = "TESSERA_DEV", global = true)]
     pub dev: bool,
 
@@ -299,12 +300,17 @@ impl Config {
     }
 
     /// Is the admin site for the owner's tailnet devices only (`true`), or for any
-    /// device after a passkey sign-in (`false`)? In dev, `true` means this machine.
+    /// device after a passkey sign-in (`false`)? Dev always uses the passkey sign-in:
+    /// a local-caller shortcut would let anything that reaches the port in, such as a
+    /// forwarded port on a shared machine.
     pub fn admin_via_tailscale(&self) -> bool {
+        if self.dev {
+            return false;
+        }
         match self.admin_tailscale {
             Some(OnOff::On) => true,
             Some(OnOff::Off) => false,
-            None => self.dev || self.admin_login.is_some(),
+            None => self.admin_login.is_some(),
         }
     }
 
@@ -323,6 +329,10 @@ impl Config {
             anyhow::ensure!(
                 self.rp_id == "localhost",
                 "--dev only works with TESSERA_RP_ID=localhost"
+            );
+            anyhow::ensure!(
+                self.admin_tailscale != Some(OnOff::On),
+                "--dev signs in to the admin site with a passkey: unset TESSERA_ADMIN_TAILSCALE"
             );
             return Ok(());
         }

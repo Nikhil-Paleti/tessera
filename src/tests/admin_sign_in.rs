@@ -6,7 +6,8 @@ use serde_json::json;
 
 use crate::config::{Config, OnOff};
 use crate::testing::{
-    OTHER_IP, OWNER_IP, SoftPasskey, TestApp, add_passkey, admin_request, post_json, send, sign_in,
+    OTHER_IP, OWNER_IP, SoftPasskey, TestApp, add_passkey, admin_request, post_json, send,
+    send_from, sign_in,
 };
 
 /// Somewhere on the internet, not on the tailnet.
@@ -317,4 +318,67 @@ async fn the_overview_says_how_this_browser_got_in() {
     .await
     .json();
     assert_eq!(data["via"], "tailscale");
+}
+
+/// Local development, as `--dev` would set it (the test origins stay as they are).
+fn dev() -> Config {
+    let mut cfg = Config::for_tests();
+    cfg.dev = true;
+    cfg
+}
+
+/// A browser on this machine going straight to the admin port: no Caddy, no
+/// forwarded address. In dev this used to count as the owner.
+fn local(uri: &str, cookie: Option<&str>) -> axum::http::Request<axum::body::Body> {
+    let mut req = axum::http::Request::get(uri).header("host", "admin.example.com");
+    if let Some(cookie) = cookie {
+        req = req.header("cookie", cookie);
+    }
+    req.body(axum::body::Body::empty()).unwrap()
+}
+
+#[test]
+fn dev_always_uses_the_passkey_sign_in() {
+    let mut cfg = dev();
+    assert!(cfg.admin_login.is_some());
+    assert!(!cfg.admin_via_tailscale());
+    cfg.admin_tailscale = Some(OnOff::On);
+    assert!(!cfg.admin_via_tailscale());
+}
+
+#[test]
+fn dev_refuses_tailscale_on() {
+    let mut cfg = dev();
+    cfg.rp_id = "localhost".into();
+    assert!(cfg.check().is_ok());
+    cfg.admin_tailscale = Some(OnOff::On);
+    let err = cfg.check().unwrap_err().to_string();
+    assert!(err.contains("TESSERA_ADMIN_TAILSCALE"), "{err}");
+}
+
+#[tokio::test]
+async fn in_dev_a_local_caller_still_needs_a_passkey() {
+    let app = TestApp::with(dev()).await;
+    // The page loads, but nothing of the owner's does.
+    assert_eq!(
+        send(&app.admin, local("/", None)).await.status,
+        StatusCode::OK
+    );
+    let api = send(&app.admin, local("/api/overview", None)).await;
+    assert_eq!(api.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(api.json()["error"], "sign_in_required");
+    // A forwarded port looks the same to tessera, and gets the same answer.
+    let forwarded = send_from(
+        &app.admin,
+        local("/api/overview", None),
+        "[::1]:51000".parse().unwrap(),
+    )
+    .await;
+    assert_eq!(forwarded.status, StatusCode::UNAUTHORIZED);
+
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = admin_sign_in(&app, &mut key, OWNER_IP).await.unwrap();
+    let api = send(&app.admin, local("/api/overview", Some(&cookie))).await;
+    assert_eq!(api.status, StatusCode::OK);
+    assert_eq!(api.json()["via"], "passkey");
 }

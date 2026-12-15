@@ -29,7 +29,7 @@ the same name, except secrets). The deploy example keeps them in
 
 | Variable | Default | What it is |
 |---|---|---|
-| `TESSERA_ADMIN_TAILSCALE` | `on` if `TESSERA_ADMIN_LOGIN` is set, else `off` | `on`: only your Tailscale login's devices reach the admin site, as before. `off`: any device can open it, and it asks for one of your passkeys first. An admin sign-in lasts 10 minutes, and changing who can get in also needs a passkey used in the last 5. Restarting tessera, signing out of the login site, or "sign out everywhere" ends it. |
+| `TESSERA_ADMIN_TAILSCALE` | `on` if `TESSERA_ADMIN_LOGIN` is set, else `off`; always `off` with `--dev` | `on`: only your Tailscale login's devices reach the admin site, as before. `off`: any device can open it, and it asks for one of your passkeys first. An admin sign-in lasts 10 minutes, and changing who can get in also needs a passkey used in the last 5. Restarting tessera, signing out of the login site, or "sign out everywhere" ends it. |
 | `TESSERA_ADMIN_LOGIN` | unset | With Tailscale on: the Tailscale login allowed into the admin site, the `LoginName` that `tailscale whois <your device's IP>` shows. |
 | `TESSERA_ADMIN_PROXY_KEY_FILE` | unset | With Tailscale on: file holding the key Caddy adds to every admin request as `X-Tessera-Admin-Key`: at least 32 random characters, `chmod 600` (tessera refuses a file others can read). A systemd credential is ideal. |
 | `TESSERA_ADMIN_PROXY_KEY` | unset | The same key in the environment, instead of the file. Not both. There is no command-line flag for it, because every user on the server can read a process's arguments. |
@@ -41,7 +41,7 @@ the same name, except secrets). The deploy example keeps them in
 |---|---|---|
 | `TESSERA_DB` | `tessera.db` | SQLite database file, e.g. `/var/lib/tessera/tessera.db`. Only `tessera serve` creates it; recovery commands refuse a missing file. |
 | `TESSERA_USER_NAME` | `owner` | Your name, sent to apps as `X-Tessera-User` and shown in the passkey picker. Plain ASCII. |
-| `TESSERA_DEV` | unset | `--dev`: local development. Passkeys on `localhost`, plain http, and this machine counts as the admin. Never in production. |
+| `TESSERA_DEV` | unset | `--dev`: local development. Passkeys on `localhost` and plain http. The admin site still asks for a passkey, the same as `TESSERA_ADMIN_TAILSCALE=off`, so a forwarded port on a shared machine opens nothing. Add your first passkey with `tessera --dev setup --name <device>`. |
 | `RUST_LOG` | `tessera=info` | Log level, e.g. `tessera=debug`. tessera's own logs never hold secrets, cookies or tokens; keep other crates at `info`. |
 | `TESSERA_COOKIE_DOMAIN` | unset | No longer used: every cookie is host-only. tessera warns if it's set. |
 

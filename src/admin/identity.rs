@@ -24,11 +24,6 @@ pub struct Admin(pub String);
 
 /// The caller's login if they may use the admin site.
 pub async fn admin_login(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) -> Option<Admin> {
-    if cfg.is_dev() {
-        // A browser on this machine, straight to the admin port.
-        let direct = peer.ip().is_loopback() && !headers.contains_key("x-forwarded-for");
-        return direct.then(|| Admin("local dev".to_owned()));
-    }
     if !from_caddy(cfg, headers) {
         return None;
     }
@@ -205,24 +200,6 @@ mod tests {
         h.insert("x-forwarded-for", HeaderValue::from_static("100.64.0.7"));
         assert!(
             admin_login(&cfg, &h, "127.0.0.1:9".parse().unwrap())
-                .await
-                .is_none()
-        );
-    }
-
-    #[tokio::test]
-    async fn dev_trusts_only_direct_local_browsers() {
-        let mut cfg = Config::for_tests();
-        cfg.dev = true;
-        let local = "127.0.0.1:9".parse().unwrap();
-        assert!(admin_login(&cfg, &HeaderMap::new(), local).await.is_some());
-        assert!(
-            admin_login(&cfg, &caddy_headers("x"), local)
-                .await
-                .is_none()
-        );
-        assert!(
-            admin_login(&cfg, &HeaderMap::new(), "100.64.0.7:9".parse().unwrap())
                 .await
                 .is_none()
         );

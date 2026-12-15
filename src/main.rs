@@ -105,9 +105,12 @@ async fn passkeys(db: &SqlitePool, action: PasskeyAction) -> anyhow::Result<()> 
 async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     cfg.check()?;
     if cfg.admin_via_tailscale() {
-        if !cfg.is_dev() {
-            admin::wait_for_tailscale(&cfg).await?;
-        }
+        admin::wait_for_tailscale(&cfg).await?;
+    } else if cfg.is_dev() {
+        tracing::info!(
+            "dev mode: the admin site asks for a passkey; add your first one with \
+             `tessera --dev setup --name <device>`"
+        );
     } else {
         tracing::info!(
             "admin site: any device, after a passkey sign-in (TESSERA_ADMIN_TAILSCALE=off)"
@@ -117,9 +120,6 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         }
     }
     let state = web::AppState::new(cfg.clone(), db)?;
-    if cfg.is_dev() && cfg.admin_via_tailscale() {
-        tracing::warn!("dev mode: anything on this machine can use the admin site");
-    }
     if cfg.cookie_domain.is_some() {
         tracing::warn!(
             "TESSERA_COOKIE_DOMAIN is no longer used (each app gets its own cookie): remove it"

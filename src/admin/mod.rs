@@ -1,8 +1,8 @@
 //! Admin site, on its own listener. Every request must use the admin host name and,
 //! if it changes anything, come from the admin page itself (`Origin` check). Who gets
 //! in depends on `TESSERA_ADMIN_TAILSCALE`: with it on, only the configured Tailscale
-//! login's devices (or, in local dev, this machine); with it off, any device that
-//! signed in to the admin site with a passkey in the last ten minutes.
+//! login's devices; with it off, and always in local dev, any device that signed in
+//! to the admin site with a passkey in the last ten minutes.
 
 mod confirm;
 mod identity;
