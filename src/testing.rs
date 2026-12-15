@@ -2,7 +2,9 @@
 //! its routers, and a software passkey that signs like a real authenticator.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use axum::Router;
 use axum::body::Body;
@@ -25,7 +27,6 @@ use crate::web::{AppState, SharedState};
 pub struct TestApp {
     pub state: SharedState,
     pub login: Router,
-    #[expect(dead_code, reason = "the admin site's tests come in a later change")]
     pub admin: Router,
     dir: PathBuf,
 }
@@ -35,7 +36,10 @@ impl TestApp {
         Self::with(Config::for_tests()).await
     }
 
-    pub async fn with(cfg: Config) -> Self {
+    /// A tessera with these settings, except that `tailscale` is always the stand-in
+    /// from [`fake_tailscale`].
+    pub async fn with(mut cfg: Config) -> Self {
+        cfg.tailscale = fake_tailscale().to_owned();
         let dir = std::env::temp_dir().join(format!(
             "tessera-test-{}-{}",
             std::process::id(),
@@ -61,6 +65,42 @@ impl Drop for TestApp {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
+}
+
+/// This server's own tailnet address, as the stand-in `tailscale status` reports it.
+pub const SERVER_IP: &str = "100.64.0.1";
+/// A device of the owner's (`owner@example.com`, the admin login in the test settings).
+pub const OWNER_IP: &str = "100.64.0.7";
+/// A device of someone else on the tailnet.
+pub const OTHER_IP: &str = "100.64.0.8";
+/// A tagged device (a server or CI runner) that was set up by the owner's login.
+pub const TAGGED_IP: &str = "100.64.0.9";
+
+/// A stand-in for the `tailscale` binary that knows the addresses above, written once
+/// per test run. Written once because executing a file that another thread still has
+/// open for writing fails with "text file busy".
+pub fn fake_tailscale() -> &'static Path {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let path =
+            std::env::temp_dir().join(format!("tessera-fake-tailscale-{}", std::process::id()));
+        let script = format!(
+            r#"#!/bin/sh
+profile() {{ printf '{{"Node":{{%s}},"UserProfile":{{"LoginName":"%s"}}}}\n' "$1" "$2"; }}
+case "$1 $3" in
+  "status "*) echo '{{"BackendState":"Running","Self":{{"TailscaleIPs":["{SERVER_IP}"]}}}}' ;;
+  "whois {SERVER_IP}") profile '' owner@example.com ;;
+  "whois {OWNER_IP}") profile '' owner@example.com ;;
+  "whois {OTHER_IP}") profile '' someone@example.com ;;
+  "whois {TAGGED_IP}") profile '"Tags":["tag:ci"]' owner@example.com ;;
+  *) echo "no such peer" >&2; exit 1 ;;
+esac
+"#
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    })
 }
 
 /// What came back from a request.
@@ -137,6 +177,69 @@ pub fn post_form(uri: &str, fields: &[(&str, &str)], headers: &[(&str, &str)]) -
         req = req.header(*name, *value);
     }
     req.body(Body::from(body)).unwrap()
+}
+
+/// A request to the admin site as Caddy forwards it from the tailnet address `from`:
+/// the admin host name, the proxy key and, for anything but `GET`, the admin page's
+/// `Origin`. `body` is sent as JSON.
+pub fn admin_request(
+    method: &str,
+    uri: &str,
+    body: Option<&Value>,
+    from: &str,
+    headers: &[(&str, &str)],
+) -> Request<Body> {
+    let key = "k".repeat(32);
+    let mut req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::HOST, "admin.example.com")
+        .header("x-tessera-admin-key", key)
+        .header("x-forwarded-for", from);
+    if method != "GET" {
+        req = req.header(header::ORIGIN, "https://admin.example.com");
+    }
+    for (name, value) in headers {
+        req = req.header(*name, *value);
+    }
+    match body {
+        Some(body) => req
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string())),
+        None => req.body(Body::empty()),
+    }
+    .unwrap()
+}
+
+/// Confirm on the admin site with `key`, as its page does before a change. Returns the
+/// confirmation cookie (`__Host-tessera_admin_ok=…`).
+pub async fn confirm(app: &TestApp, key: &mut SoftPasskey) -> Option<String> {
+    let start = send(
+        &app.admin,
+        admin_request(
+            "POST",
+            "/api/confirm/start",
+            Some(&json!({})),
+            OWNER_IP,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(start.status, StatusCode::OK);
+    let start = start.json();
+    let credential = key.get(&start["options"], "https://admin.example.com");
+    let finish = send(
+        &app.admin,
+        admin_request(
+            "POST",
+            "/api/confirm/finish",
+            Some(&json!({ "id": start["id"], "credential": credential })),
+            OWNER_IP,
+            &[],
+        ),
+    )
+    .await;
+    finish.cookie("__Host-tessera_admin_ok")
 }
 
 /// A P-256 passkey held in memory, answering WebAuthn ceremonies the way a platform
