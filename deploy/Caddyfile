@@ -27,7 +27,9 @@ auth.example.com {
 	reverse_proxy 127.0.0.1:7000
 }
 
-# The admin site (TESSERA_ADMIN_ORIGIN), on the tailnet only.
+# The admin site (TESSERA_ADMIN_ORIGIN), on the tailnet only. With
+# TESSERA_ADMIN_TAILSCALE=off it asks for a passkey instead: drop the `bind` line and
+# the `header_up` line, and point the admin name's DNS at this server.
 admin.example.com {
 	bind 100.64.0.1
 	reverse_proxy 127.0.0.1:7002 {

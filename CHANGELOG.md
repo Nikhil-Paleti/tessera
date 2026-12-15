@@ -26,7 +26,14 @@
 
 ### Upgrading
 
-- No setting changes. Point an app's sign-out link at `https://<login site>/logout`,
+- No setting changes needed: with `TESSERA_ADMIN_LOGIN` set, the admin site stays on
+  Tailscale exactly as before.
+- To open the admin site to any device behind a passkey instead: set
+  `TESSERA_ADMIN_TAILSCALE=off` and restart tessera; in the Caddyfile's admin site,
+  remove the `bind <tailscale IP>` line and the `header_up X-Tessera-Admin-Key` line
+  and restart Caddy; point the admin site's DNS record at the server's public IP. You
+  can then remove `TESSERA_ADMIN_LOGIN` and the admin proxy key.
+- Point an app's sign-out link at `https://<login site>/logout`,
   for slate `SLATE_SIGN_OUT_URL=https://<login site>/logout?next=https://<slate>/`.
 
 ## 2e84603 (Dec 15, 2026)

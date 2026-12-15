@@ -77,6 +77,11 @@ with your domain throughout.
 
 ## Tailscale
 
+Only if the admin site stays on your tailnet (`TESSERA_ADMIN_LOGIN` set, or
+`TESSERA_ADMIN_TAILSCALE=on`). With `TESSERA_ADMIN_TAILSCALE=off` the admin site asks
+for a passkey instead, and you can skip this, the admin proxy key, and the `bind` line
+in the Caddyfile; see [how it works](../docs/how-it-works.md#admin-site).
+
 The admin site is reachable only over your tailnet, and tessera asks `tailscale
 whois` who is calling. Limit the server to your own devices with the access rule in
 [how it works](../docs/how-it-works.md#tailscale-access-rule).

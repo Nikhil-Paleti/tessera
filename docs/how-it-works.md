@@ -175,13 +175,32 @@ connect *their* Claude account to your server.
 
 ## Admin site
 
-Caddy serves the admin site on the Tailscale IP only,
+The admin site works one of two ways, set by `TESSERA_ADMIN_TAILSCALE`. With
+`TESSERA_ADMIN_LOGIN` set it is `on` unless you say otherwise.
+
+**Without Tailscale** (`off`): any device can open the admin site, and it asks for one
+of your passkeys first. The sign-in lasts 10 minutes from the moment you make it,
+lives only in tessera's memory, and ends when you press Sign out, sign out of the login
+site (for example from an app), press "Sign out everywhere", or restart tessera.
+Because you just used a passkey, adding or removing passkeys and making tokens work
+straight away for 5 minutes, then ask for a passkey again. The admin site's page holds
+nothing of yours, so anyone may load it; every request behind it needs the sign-in.
+Sign-in is rate-limited like the login site's. Caddy needs no proxy key:
+
+```
+admin.example.com {
+	reverse_proxy 127.0.0.1:7002
+}
+```
+
+**On your tailnet** (`on`): Caddy serves the admin site on the Tailscale IP only,
 and tessera checks with `tailscale whois` that the caller is `TESSERA_ADMIN_LOGIN`.
 It refuses the server's own node and tagged devices. Any other device signed in to
 Tailscale as you counts as you, so keep that login for devices you trust.
 
 Adding or removing a passkey and making a token also need a passkey, used within the
 last five minutes, so a device that is merely on your tailnet can't grant access.
+There is no sign-in or Sign out button: being on the tailnet as you is the sign-in.
 
 Caddy proves a request came through it with a shared key; without it, any process on the
 server could claim any client IP. Keep the key in root-only files (`chmod 600`) for both

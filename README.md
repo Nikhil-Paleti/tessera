@@ -17,7 +17,7 @@ flowchart LR
 - **One login for all your apps.** Put any app behind Caddy's `forward_auth` and it's protected.
 - **Agents on your terms.** Give scripts a token for one app, `read` or `read-write`, and revoke it at any time.
 - **MCP ready.** Claude, Codex and other MCP clients can connect to your MCP servers after you sign in and allow them.
-- **Admin over Tailscale.** Passkeys, tokens and connected apps are managed on a site only your own devices can reach.
+- **Admin behind a passkey.** Passkeys, tokens and connected apps are managed on an admin site that asks for a passkey, or that only your Tailscale devices can reach.
 - **For one owner.** You and your devices. There are no accounts or sign-ups.
 
 ## Try it locally
@@ -34,7 +34,7 @@ cargo run -- --dev serve
 
 ## Put it on a server
 
-tessera runs behind Caddy, with Tailscale for the admin site. Settings are environment variables. The minimum, with the login site on `auth`, your app on `notes` and your Tailscale login as `TESSERA_ADMIN_LOGIN`:
+tessera runs behind Caddy. Settings are environment variables. The minimum, with the login site on `auth`, the admin site on `admin` and your app on `notes`:
 
 ```sh
 TESSERA_DB=/var/lib/tessera/tessera.db
@@ -42,9 +42,10 @@ TESSERA_RP_ID=example.com
 TESSERA_ORIGIN=https://auth.example.com
 TESSERA_APPS=https://notes.example.com
 TESSERA_ADMIN_ORIGIN=https://admin.example.com
-TESSERA_ADMIN_LOGIN=you@example.com
-TESSERA_ADMIN_PROXY_KEY_FILE=/etc/tessera/admin-proxy-key
+TESSERA_ADMIN_TAILSCALE=off
 ```
+
+The admin site then asks for a passkey. To keep it on your tailnet instead, set `TESSERA_ADMIN_LOGIN` to your Tailscale login and an admin proxy key; see [how it works](docs/how-it-works.md#admin-site).
 
 Then protect an app in your Caddyfile, using the `tessera` snippet from [`deploy/Caddyfile`](deploy/Caddyfile):
 

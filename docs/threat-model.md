@@ -19,8 +19,9 @@ one person, the devices that hold their passkeys, and the agents they allow.
 | Another site under your domain | Read or set cookies for the parent domain | Every cookie is host-only (`__Host-`): the login site's, and one per app. A cookie for one app doesn't open another. Cross-site and same-site writes from other sites are refused. |
 | Someone with a stolen token | Call one app with it | Tokens work for one host, `read` or `read-write`, at most 365 days, and are stored only as SHA-256 hashes. Revoking is instant. An OAuth refresh token used again more than 30 seconds after it was swapped revokes the whole connection (a second use within 30 seconds is two racing refreshes and is only refused). |
 | Someone with a stolen session cookie | Approve an OAuth connection for their own client | Allowing a connection needs a passkey used in the last ten minutes, not just a session. |
-| A device on your tailnet that isn't you | Reach the admin site | tessera asks `tailscale whois` who's calling and admits only `TESSERA_ADMIN_LOGIN`, never tagged devices or the server itself. Adding or removing a passkey and making a token need a passkey used in the last five minutes; revoking a token, ending a session and ending a connection don't, so you can always cut access quickly. |
-| Another process on the server, not root | Talk to loopback ports | The admin site needs the proxy key that only Caddy sends. Apps must check the headers came through Caddy by listening on `127.0.0.1` only; see "Assumptions". |
+| Anyone on the internet, admin site without Tailscale | Reach the admin site | Every request behind the page needs a passkey sign-in from the last 10 minutes (`HttpOnly`, `SameSite=Strict`, `__Host-` cookie, kept only in memory and checked against the passkey table each time). Sign-in is rate-limited. Changes need the `Origin` of the admin site. Signing out anywhere ends it. |
+| A device on your tailnet that isn't you, admin site on Tailscale | Reach the admin site | tessera asks `tailscale whois` who's calling and admits only `TESSERA_ADMIN_LOGIN`, never tagged devices or the server itself. Adding or removing a passkey and making a token need a passkey used in the last five minutes; revoking a token, ending a session and ending a connection don't, so you can always cut access quickly. |
+| Another process on the server, not root | Talk to loopback ports | On Tailscale, the admin site needs the proxy key that only Caddy sends; without it, a passkey sign-in, the same as from outside. Apps must check the headers came through Caddy by listening on `127.0.0.1` only; see "Assumptions". |
 
 ## Assumptions
 
@@ -35,7 +36,8 @@ tessera is only as safe as these:
   tessera can't tell reads from writes there.
 - **Root on the server is yours.** Root can read the database, the proxy key and every
   app. Running `tessera setup` on the server is the proof of ownership, by design.
-- **Tailscale is trustworthy.** Its identity answers decide who reaches the admin site.
+- **Tailscale is trustworthy**, when the admin site is on it. Its identity answers
+  decide who reaches the admin site.
 - **Your passkey devices are yours.** Anyone who can unlock one can sign in.
 
 ## What tessera stores
@@ -58,4 +60,6 @@ with client IPs. Back the file up like any credential store.
   the app's own `frame-ancestors`.
 - **No recovery codes**, by choice. Losing every device means running `tessera setup`
   on the server.
-- **Tailscale is required** for the admin site; there's no other way in to it today.
+- **An admin sign-in can't be ended early from another device** except by signing out
+  of the login site, "Sign out everywhere", or restarting tessera. It lasts 10 minutes
+  at most.
