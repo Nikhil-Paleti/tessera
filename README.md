@@ -56,7 +56,7 @@ Caddy drops any the client sent):
 |---|---|
 | `X-Tessera-User` | `TESSERA_USER_NAME` |
 | `X-Tessera-Via` | `session` (a browser), `token` (an agent token) or `oauth` (an MCP client) |
-| `X-Tessera-Token` | the token's name, or the MCP client's name; `-` for a browser |
+| `X-Tessera-Token` | the token's name, or the name the MCP client gave itself; `-` for a browser. A label for logs, not an identity: names aren't unique, and any client can call itself "Claude" |
 | `X-Tessera-Scope` | `read` or `read-write` |
 
 tessera enforces `read` itself for apps: a read token only gets `GET`, `HEAD` and
@@ -137,7 +137,8 @@ connect *their* Claude account to your server.
 
 Caddy serves the admin site on the Tailscale IP only,
 and tessera checks with `tailscale whois` that the caller is `TESSERA_ADMIN_LOGIN`.
-It refuses the server's own node and tagged devices.
+It refuses the server's own node and tagged devices. Any other device signed in to
+Tailscale as you counts as you, so keep that login for devices you trust.
 
 Adding or removing a passkey and making a token also need a passkey, used within the
 last five minutes, so a device that is merely on your tailnet can't grant access.
@@ -151,8 +152,10 @@ tessera enroll --name "Laptop"
 ```
 
 It prints a one-time link, `https://auth.example.com/enroll#…`. Open it on the device
-that will hold the passkey within 15 minutes. The link works once: opening it uses it
-up, even if you cancel the passkey prompt, and making a new link cancels the last.
+that will hold the passkey within 15 minutes. The link works once: pressing the button
+on its page uses it up, even if you cancel the passkey prompt, and making a new link
+cancels the last. Anyone who gets the link first can add their own passkey, so open it
+yourself and don't paste it anywhere else.
 Being able to run the command on the server is the proof that the install is yours, so
 the same command is the way back in after losing every device. To remove a lost
 device's passkey, use `tessera passkeys list` and `tessera passkeys remove <id>`.
