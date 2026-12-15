@@ -108,30 +108,18 @@ async fn token_is_refused_on_other_apps() {
 #[tokio::test]
 async fn a_token_works_only_on_its_own_port() {
     let app = TestApp::new().await;
-    let secret = make_token_for(
-        &app,
-        "http://slate.tessera.localhost:7443",
-        "read",
-        in_a_day(),
-    )
-    .await;
+    let secret = make_token_for(&app, "http://slate.localhost:7443", "read", in_a_day()).await;
     let at = |proto: &'static str, host: &'static str| {
         let (app, secret) = (&app, &secret);
         async move { verify_at(app, secret, proto, host, "GET").await.status }
     };
-    assert_eq!(
-        at("http", "slate.tessera.localhost:7443").await,
-        StatusCode::OK
-    );
-    assert_eq!(
-        at("http", "Slate.Tessera.localhost:7443").await,
-        StatusCode::OK
-    );
+    assert_eq!(at("http", "slate.localhost:7443").await, StatusCode::OK);
+    assert_eq!(at("http", "Slate.localhost:7443").await, StatusCode::OK);
     for (proto, host) in [
-        ("http", "slate.tessera.localhost:7444"),
-        ("http", "slate.tessera.localhost"),
-        ("https", "slate.tessera.localhost:7443"),
-        ("http", "notes.tessera.localhost:7443"),
+        ("http", "slate.localhost:7444"),
+        ("http", "slate.localhost"),
+        ("https", "slate.localhost:7443"),
+        ("http", "notes.localhost:7443"),
     ] {
         assert_eq!(
             at(proto, host).await,

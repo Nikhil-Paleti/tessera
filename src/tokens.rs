@@ -30,7 +30,7 @@ fn scope_allows(scope: &str, method: &Method) -> bool {
 }
 
 /// The app a new token is for, as tessera stores it: the app's origin, scheme, host
-/// and port (`https://app.example.com`, `http://slate.tessera.localhost:7443`). A bare
+/// and port (`https://app.example.com`, `http://slate.localhost:7443`). A bare
 /// host name means https on the default port. `None` if it isn't one, or is plain
 /// http where `cfg` doesn't allow it.
 pub fn app_origin(cfg: &Config, input: &str) -> Option<String> {
@@ -188,15 +188,15 @@ mod tests {
             "app.example.com.",
             // Plain http only where --dev allows it.
             "http://app.example.com",
-            "http://slate.tessera.localhost:7443",
+            "http://slate.localhost:7443",
         ] {
             assert_eq!(app(bad), None, "{bad}");
         }
         let mut dev = Config::for_tests_at("http://tessera.localhost:7000");
         dev.dev = true;
         assert_eq!(
-            app_origin(&dev, "http://Slate.tessera.localhost:7443").as_deref(),
-            Some("http://slate.tessera.localhost:7443")
+            app_origin(&dev, "http://Slate.localhost:7443").as_deref(),
+            Some("http://slate.localhost:7443")
         );
         assert_eq!(app_origin(&dev, "http://localhost:7443"), None);
     }
@@ -231,8 +231,8 @@ mod tests {
             "https://app.example.com:8443"
         );
         assert_eq!(
-            origin("http", "slate.tessera.localhost:7443"),
-            "http://slate.tessera.localhost:7443"
+            origin("http", "slate.localhost:7443"),
+            "http://slate.localhost:7443"
         );
         assert_eq!(
             origin("https", "[2001:DB8::1]:8443"),

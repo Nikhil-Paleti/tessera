@@ -398,6 +398,23 @@ impl Config {
             "TESSERA_MCP_RESOURCES must be https{}",
             self.http_note()
         );
+        // Over plain http, tessera's cookies can't use `__Host-`, so a site under the
+        // passkey name could set a `Domain=` cookie that tessera's sites would read.
+        if self.dev {
+            let under_rp = |u: &Url| {
+                u.host_str()
+                    .and_then(|h| h.strip_suffix(self.rp_id.as_str()))
+                    .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+            };
+            for u in self.apps.iter().chain(&self.mcp_resources) {
+                anyhow::ensure!(
+                    !under_rp(u),
+                    "{u} is under {}, tessera's own name: put it on a name of its own, such \
+                     as http://notes.localhost:8080, so it can't set cookies for tessera's sites",
+                    self.rp_id
+                );
+            }
+        }
         for uri in &self.mcp_resources {
             anyhow::ensure!(
                 !own_host(uri),
@@ -717,17 +734,25 @@ mod tests {
             |c| c.apps = vec!["http://tessera.localhost:8080".parse().unwrap()]
         ));
         assert!(refused(
-            |c| c.apps = vec!["http://slate.tessera.localhost:8080/x".parse().unwrap()]
+            |c| c.apps = vec!["http://slate.localhost:8080/x".parse().unwrap()]
         ));
         assert!(refused(|c| c.listen = "0.0.0.0:7000".parse().unwrap()));
         assert!(refused(|c| {
             c.oauth_redirects = vec!["http://a.example/cb".into()];
         }));
         assert!(refused(|c| c.admin_tailscale = Some(OnOff::On)));
+        // Apps stay off tessera's name: over http there's no `__Host-` to stop them
+        // setting cookies for it.
+        assert!(refused(
+            |c| c.apps = vec!["http://slate.tessera.localhost:7443".parse().unwrap()]
+        ));
+        assert!(refused(|c| {
+            c.mcp_resources = vec!["http://mcp.tessera.localhost:7443/mcp".parse().unwrap()]
+        }));
         // An app on its own .localhost name, over http, is fine.
         assert!(!refused(|c| {
-            c.apps = vec!["http://slate.tessera.localhost:7443".parse().unwrap()];
-            c.mcp_resources = vec!["http://slate.tessera.localhost:7443/mcp".parse().unwrap()];
+            c.apps = vec!["http://slate.localhost:7443".parse().unwrap()];
+            c.mcp_resources = vec!["http://slate.localhost:7443/mcp".parse().unwrap()];
         }));
     }
 

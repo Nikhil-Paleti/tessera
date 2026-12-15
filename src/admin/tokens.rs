@@ -47,7 +47,7 @@ pub async fn create(
     }
     let Some(app) = tokens::app_origin(&st.cfg, &req.app) else {
         return Err(AppError::BadRequest(if st.cfg.is_dev() {
-            "app must be an address like http://notes.tessera.localhost:8080 or https://notes.example.com"
+            "app must be an address like http://notes.localhost:8080 or https://notes.example.com"
         } else {
             "app must be an https address like https://notes.example.com, or just notes.example.com"
         }));

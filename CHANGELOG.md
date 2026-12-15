@@ -32,6 +32,11 @@
   names, https OAuth redirects. Plain http is allowed only on `.localhost` names, and
   `TESSERA_RP_ID=localhost` is refused, because browsers won't use a `localhost`
   passkey on its sub-names.
+- With `--dev`, apps and MCP servers can't be under tessera's passkey name (for
+  example `slate.tessera.localhost`): give each its own name, such as
+  `http://slate.localhost:7443`. Over plain http tessera's cookies can't use the
+  `__Host-` prefix, so a site under that name could set cookies tessera's sites read.
+
 - `--dev` no longer lets anything on the machine into the admin site. It asks for a
   passkey, as with `TESSERA_ADMIN_TAILSCALE=off`, so a program on the machine or a
   port forwarded in from elsewhere can't use it without you. `--dev` with
@@ -67,7 +72,7 @@
 - With `--dev` on the old `localhost` defaults: the new defaults need no settings. If
   you set `TESSERA_ORIGIN`, `TESSERA_ADMIN_ORIGIN`, `TESSERA_RP_ID` or `TESSERA_APPS`
   to `localhost` addresses, change them to `.localhost` names (for example
-  `http://slate.tessera.localhost:7443`). Passkeys made for `localhost` stop working:
+  `http://slate.localhost:7443`). Passkeys made for `localhost` stop working:
   add a new one with `tessera --dev setup --name <device>`, and remove the old one on
   the admin site. In Safari, add the names to `/etc/hosts` first (see
   docs/one-machine.md).

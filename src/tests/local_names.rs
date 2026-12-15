@@ -17,7 +17,7 @@ fn local() -> Config {
     cfg.admin_origin = ADMIN.parse().unwrap();
     cfg.admin_login = None;
     cfg.admin_proxy_key = None;
-    cfg.apps = vec!["http://slate.tessera.localhost:7443".parse().unwrap()];
+    cfg.apps = vec!["http://slate.localhost:7443".parse().unwrap()];
     cfg.mcp_resources.clear();
     cfg.check().unwrap();
     cfg
