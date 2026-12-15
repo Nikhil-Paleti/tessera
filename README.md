@@ -75,30 +75,21 @@ cargo run -- --dev serve
 
 ## Settings
 
-| Env var | Default | Production |
-|---|---|---|
-| `TESSERA_LISTEN` | `127.0.0.1:7000` | same |
-| `TESSERA_VERIFY_LISTEN` | `127.0.0.1:7001` | same |
-| `TESSERA_DB` | `tessera.db` | `/var/lib/tessera/tessera.db` |
-| `TESSERA_RP_ID` | `localhost` | `example.com` |
-| `TESSERA_ORIGIN` | `http://localhost:7000` | `https://auth.example.com` |
-| `TESSERA_APPS` | unset | `https://notes.example.com` (comma-separated); the only sites a session opens; they needn't share a domain |
-| `TESSERA_ADMIN_LISTEN` | `127.0.0.1:7002` | same |
-| `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | `https://admin.example.com` |
-| `TESSERA_ADMIN_LOGIN` | unset | your Tailscale login (`tailscale whois`) |
-| `TESSERA_ADMIN_PROXY_KEY` | unset | 32+ random characters, also given to Caddy |
-| `TESSERA_ADMIN_PROXY_KEY_FILE` | unset | Or read the key from this file (`chmod 600`); never pass it as a flag |
-| `TESSERA_MCP_RESOURCES` | unset | `https://mcp.example.com` (comma-separated) |
-| `TESSERA_OAUTH_REDIRECTS` | Claude's and Antigravity's callbacks | same (empty for loopback clients only) |
-| `TESSERA_OAUTH_LOOPBACK` | `true` | `true` (`false` if only web agents connect) |
-| `TESSERA_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128` | same; proxies whose `X-Forwarded-For` is believed |
-| `TESSERA_DEV` | unset | unset (`--dev` for local development only) |
-| `TESSERA_USER_NAME` | `owner` | your name (plain ASCII) |
-| `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | `command -v tailscale` |
+Everything is an environment variable; [`docs/config.md`](docs/config.md) lists them
+all. A production install sets at least:
 
-In production tessera refuses to start unless all three listen addresses are loopback,
-every app is a bare https origin, MCP resources and OAuth redirects are https, and
-the admin key is set. The error names the setting.
+```
+TESSERA_DB=/var/lib/tessera/tessera.db
+TESSERA_RP_ID=example.com
+TESSERA_ORIGIN=https://auth.example.com
+TESSERA_APPS=https://notes.example.com
+TESSERA_ADMIN_ORIGIN=https://admin.example.com
+TESSERA_ADMIN_LOGIN=you@example.com        # your Tailscale login
+TESSERA_ADMIN_PROXY_KEY_FILE=/run/credentials/tessera.service/admin-proxy-key
+```
+
+tessera refuses to start on unsafe settings (a public listener, plain http, a short
+admin key) and the error names the setting.
 
 ## MCP servers (Claude connectors)
 

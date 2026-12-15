@@ -1,0 +1,68 @@
+# Configuration
+
+tessera reads its settings from environment variables (each also has a `--flag` of
+the same name, except secrets). The deploy example keeps them in
+`/etc/tessera/tessera.env`; see [`deploy/`](../deploy/README.md).
+
+## Sites and listeners
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TESSERA_ORIGIN` | `http://localhost:7000` | Public origin of the login site, e.g. `https://auth.example.com`. |
+| `TESSERA_ADMIN_ORIGIN` | `http://localhost:7002` | Public origin of the admin site, e.g. `https://admin.example.com`. Must differ from the login site. |
+| `TESSERA_RP_ID` | `localhost` | WebAuthn relying-party ID: your domain, e.g. `example.com`. Passkeys are bound to it, so changing it later makes every passkey stop working. |
+| `TESSERA_LISTEN` | `127.0.0.1:7000` | Login site and OAuth endpoints. Caddy proxies the login site here. |
+| `TESSERA_VERIFY_LISTEN` | `127.0.0.1:7001` | `/verify` and `/verify/mcp`, for Caddy's `forward_auth` only. Never proxy a public site here. |
+| `TESSERA_ADMIN_LISTEN` | `127.0.0.1:7002` | Admin site. Caddy serves it on your Tailscale IP only. |
+| `TESSERA_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128` | Proxies whose `X-Forwarded-For` is believed, as addresses or CIDR ranges. Add a CDN's ranges only if it sits in front of Caddy and Caddy keeps its header. |
+
+## Apps and agents
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TESSERA_APPS` | unset | Comma-separated origins, e.g. `https://notes.example.com,https://files.example.com`. The only sites a browser session opens, and the only places sign-in returns to. Each gets its own cookie, so they needn't share a domain. Agent tokens and MCP servers don't need to be listed. |
+| `TESSERA_MCP_RESOURCES` | unset | Comma-separated origins of MCP servers that OAuth clients may get tokens for, e.g. `https://mcp.example.com`. Other sites never accept OAuth tokens. |
+| `TESSERA_OAUTH_REDIRECTS` | Claude's and Google Antigravity's web callbacks | The only `https` redirect URIs an OAuth client may register. Any other could pose as a known agent on the consent page. Set your own comma-separated list, or an empty string to allow loopback clients only. |
+| `TESSERA_OAUTH_LOOPBACK` | `true` | Let OAuth clients redirect to this computer (`http://127.0.0.1:<port>`, `localhost`, `[::1]`), as Claude Code, Codex and Cursor do. Set `false` if only web agents connect. |
+
+## Admin site
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TESSERA_ADMIN_LOGIN` | unset | The Tailscale login allowed into the admin site, the `LoginName` that `tailscale whois <your device's IP>` shows. |
+| `TESSERA_ADMIN_PROXY_KEY_FILE` | unset | File holding the key Caddy adds to every admin request as `X-Tessera-Admin-Key`: at least 32 random characters, `chmod 600` (tessera refuses a file others can read). A systemd credential is ideal. |
+| `TESSERA_ADMIN_PROXY_KEY` | unset | The same key in the environment, instead of the file. Not both. There is no command-line flag for it, because every user on the server can read a process's arguments. |
+| `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | The `tailscale` binary, by absolute path so `PATH` can't swap it. tessera waits for Tailscale at start and refuses to run without it. |
+
+## Other
+
+| Variable | Default | What it is |
+|---|---|---|
+| `TESSERA_DB` | `tessera.db` | SQLite database file, e.g. `/var/lib/tessera/tessera.db`. Only `tessera serve` creates it; recovery commands refuse a missing file. |
+| `TESSERA_USER_NAME` | `owner` | Your name, sent to apps as `X-Tessera-User` and shown in the passkey picker. Plain ASCII. |
+| `TESSERA_DEV` | unset | `--dev`: local development. Passkeys on `localhost`, plain http, and this machine counts as the admin. Never in production. |
+| `RUST_LOG` | `tessera=info` | Log level, e.g. `tessera=debug`. tessera's own logs never hold secrets, cookies or tokens; keep other crates at `info`. |
+| `TESSERA_COOKIE_DOMAIN` | unset | No longer used: every cookie is host-only. tessera warns if it's set. |
+
+## What tessera refuses
+
+Outside `--dev`, tessera won't start unless:
+
+- `TESSERA_RP_ID` is set, and both origins are https and different sites;
+- all three listen addresses are loopback (Caddy sits in front);
+- `TESSERA_ADMIN_LOGIN` is set and the admin proxy key is at least 32 characters;
+- every app is a bare https origin (no path) and isn't one of tessera's own sites;
+- MCP resources and OAuth redirects are https (redirects with no `#fragment`);
+- an MCP client has some way to connect, if MCP resources are listed;
+- `TESSERA_TAILSCALE` is an absolute path and Tailscale answers.
+
+The error names the setting to fix.
+
+## Limits that aren't settings
+
+- Agent tokens and OAuth grants last at most 365 days.
+- OAuth access tokens last an hour; refresh tokens rotate on every use, and an OAuth
+  grant unused for 90 days ends.
+- A sign-in hand-off code lasts 60 seconds; an enroll link 15 minutes.
+- Adding or removing a passkey, and making a token, need a passkey used in the last
+  five minutes.
