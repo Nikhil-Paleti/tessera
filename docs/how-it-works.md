@@ -114,6 +114,14 @@ app.example.com {
 Signed in: the request goes through with `X-Tessera-User` set. Signed out: browsers are
 sent to the login page and come back afterwards; API clients get `401`.
 
+To sign out, an app sends the browser to the login site's sign-out page, for example a
+"Sign out" link to `https://auth.example.com/logout?next=https://app.example.com/`. It
+asks "Sign out of every app?", and its button ends the login session and every app's
+cookie at once. `next` is optional and must be one of `TESSERA_APPS`; anything else is
+dropped. Afterwards the browser is on the sign-in page, which returns to `next`. For
+slate, set `SLATE_SIGN_OUT_URL` to that address. The page needs the button press,
+because a plain link from another site must not be able to sign you out.
+
 Agents (n8n, scripts) send a token made on the admin site:
 
 ```

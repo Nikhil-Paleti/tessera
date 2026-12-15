@@ -566,3 +566,115 @@ async fn sessions_refuse_cross_site_writes() {
     .await;
     assert_eq!(upgrade.status, StatusCode::FORBIDDEN);
 }
+
+/// Apps like slate send the browser to the sign-out address with a plain link (a GET).
+/// That shows a page whose button signs out from tessera's own origin.
+#[tokio::test]
+async fn the_sign_out_page_signs_out_of_every_app() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, login) = sign_in(&app, &mut key, None).await;
+    let login = login.unwrap();
+    let cookie = open_app(&app, &login, "https://app.example.com/")
+        .await
+        .unwrap();
+
+    let page = send(
+        &app.login,
+        get(
+            "/logout?next=https%3A%2F%2Fapp.example.com%2F",
+            &[("cookie", &login)],
+        ),
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::OK);
+    let html = String::from_utf8_lossy(&page.body).into_owned();
+    assert!(html.contains("Sign out of every app?"));
+    assert!(html.contains("laptop"));
+    let action = "/logout?next=https%3A%2F%2Fapp.example.com%2F";
+    assert!(html.contains(&format!(r#"action="{action}""#)));
+
+    // Showing the page alone signs nobody out.
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::OK
+    );
+
+    // The button: a form post from tessera's own page.
+    let out = send(
+        &app.login,
+        axum::http::Request::post(action)
+            .header("cookie", &login)
+            .header("origin", "https://auth.example.com")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(axum::body::Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert!(out.status.is_redirection());
+    assert_eq!(
+        out.header("location"),
+        Some("/login?next=https%3A%2F%2Fapp.example.com%2F")
+    );
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // The way back to the app now asks for a passkey again.
+    let back = send(
+        &app.login,
+        get(
+            "/login?next=https%3A%2F%2Fapp.example.com%2F",
+            &[("cookie", &login)],
+        ),
+    )
+    .await;
+    assert_eq!(back.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_sign_out_page_drops_a_next_that_is_not_one_of_our_apps() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, login) = sign_in(&app, &mut key, None).await;
+    let login = login.unwrap();
+
+    let page = send(
+        &app.login,
+        get(
+            "/logout?next=https%3A%2F%2Fevil.example%2F",
+            &[("cookie", &login)],
+        ),
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::OK);
+    let html = String::from_utf8_lossy(&page.body).into_owned();
+    assert!(!html.contains("evil.example"));
+    assert!(html.contains(r#"action="/logout""#));
+
+    let out = send(
+        &app.login,
+        post_json(
+            "/logout?next=https%3A%2F%2Fevil.example%2F",
+            &json!({}),
+            &[("cookie", &login), ("origin", "https://auth.example.com")],
+        ),
+    )
+    .await;
+    assert_eq!(out.header("location"), Some("/login"));
+}
+
+#[tokio::test]
+async fn the_sign_out_page_sends_a_signed_out_browser_to_sign_in() {
+    let app = TestApp::new().await;
+    let page = send(
+        &app.login,
+        get("/logout?next=https%3A%2F%2Fapp.example.com%2F", &[]),
+    )
+    .await;
+    assert!(page.status.is_redirection());
+    assert_eq!(
+        page.header("location"),
+        Some("/login?next=https%3A%2F%2Fapp.example.com%2F")
+    );
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign out · tessera</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="preload" href="/static/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/tessera.css">
+</head>
+<body>
+  <main>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
+    <div class="card">
+      <h1>Sign out of every app?</h1>
+      <p class="muted">You're signed in with <strong>{{passkey}}</strong>. Signing out ends it on every app that uses tessera.</p>
+      <form method="post" action="{{action}}">
+        <button type="submit">Sign out</button>
+      </form>
+      <p><a href="{{cancel}}">Stay signed in</a></p>
+    </div>
+  </main>
+</body>
+</html>

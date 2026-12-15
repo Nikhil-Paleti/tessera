@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Fixed
+
+- Signing out from an app now works. Apps send the browser to the login site's
+  `/logout` with a plain link, and tessera only took a form post there, so the session
+  stayed and the app signed you straight back in. `GET /logout` now shows a "Sign out
+  of every app?" page whose button ends the login session and every app's cookie. An
+  optional `next` (one of `TESSERA_APPS`) brings the browser back to that app's sign-in.
+
+### Upgrading
+
+- No setting changes. Point an app's sign-out link at `https://<login site>/logout`,
+  for slate `SLATE_SIGN_OUT_URL=https://<login site>/logout?next=https://<slate>/`.
+
+## 2e84603 (Dec 15, 2026)
+
 The first public version. If you ran tessera before this, read "Upgrading" below.
 
 ### Added

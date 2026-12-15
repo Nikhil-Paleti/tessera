@@ -89,7 +89,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/", get(index))
         .route("/login", get(login::page))
         .route("/enroll", get(enroll::page))
-        .route("/logout", post(logout))
+        .route("/logout", get(logout_page).post(logout))
         .route("/healthz", get(|| async { "ok" }))
         .route(
             "/.well-known/oauth-authorization-server",
@@ -169,9 +169,63 @@ async fn index(State(st): State<SharedState>, headers: HeaderMap) -> Result<Resp
     .into_response())
 }
 
+#[derive(serde::Deserialize)]
+struct LogoutQuery {
+    /// Where to go once signed in again, e.g. the app that sent the browser here.
+    next: Option<String>,
+}
+
+impl LogoutQuery {
+    /// `next` if it's somewhere sign-in may return to, other than the home page.
+    fn next(&self, cfg: &Config) -> Option<String> {
+        self.next
+            .as_deref()
+            .map(|n| safe_next(cfg, Some(n)))
+            .filter(|n| n != "/")
+    }
+}
+
+/// `path`, with `?next=` and the target when there is one.
+fn with_next(path: &str, next: Option<&str>) -> String {
+    let Some(next) = next else {
+        return path.to_owned();
+    };
+    let mut url = Url::parse("http://x/").expect("static URL");
+    url.query_pairs_mut().append_pair("next", next);
+    format!("{path}?{}", url.query().unwrap_or_default())
+}
+
+/// A sign-out page an app can send the browser to with a plain link, e.g. slate's
+/// `SLATE_SIGN_OUT_URL=https://auth.example.com/logout?next=https://slate.example.com/`.
+/// Signing out itself stays a `POST` from this page, so no other site can sign the
+/// owner out by linking here.
+async fn logout_page(
+    State(st): State<SharedState>,
+    axum::extract::Query(q): axum::extract::Query<LogoutQuery>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let next = q.next(&st.cfg);
+    let Some(s) = session::current(&st.db, &st.cfg, &headers).await? else {
+        // Already signed out: the sign-in page, which returns to `next` afterwards.
+        return Ok(Redirect::to(&with_next("/login", next.as_deref())).into_response());
+    };
+    let action = with_next("/logout", next.as_deref());
+    let cancel = next.as_deref().unwrap_or("/");
+    Ok(Html(render(
+        include_str!("../../static/logout.html"),
+        &[
+            ("passkey", &escape_html(&s.passkey_name)),
+            ("action", &escape_html(&action)),
+            ("cancel", &escape_html(cancel)),
+        ],
+    ))
+    .into_response())
+}
+
 async fn logout(
     State(st): State<SharedState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    axum::extract::Query(q): axum::extract::Query<LogoutQuery>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     // Another site (or a sibling subdomain) mustn't be able to sign the owner out.
@@ -190,7 +244,7 @@ async fn logout(
     }
     Ok((
         [(header::SET_COOKIE, session::clear_cookie(&st.cfg))],
-        Redirect::to("/login"),
+        Redirect::to(&with_next("/login", q.next(&st.cfg).as_deref())),
     )
         .into_response())
 }
