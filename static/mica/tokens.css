@@ -1,0 +1,406 @@
+/*
+ * mica tokens. Plain CSS variables, usable from any app.
+ *
+ * Theme: light and dark come from one set of variables via light-dark().
+ * By default it follows the system. Set data-theme="light" or
+ * data-theme="dark" on <html> (or any element) to force one.
+ */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+  }
+}
+
+:root {
+  /* Neutral scale, 12 steps, zinc-tinted neutrals as on bits-ui.com.
+     1-2 backgrounds, 3-5 fills, 6-8 lines, 9-12 text. */
+  --mica-gray-1: light-dark(#ffffff, #0d0d0d);
+  --mica-gray-2: light-dark(#fafafa, #141414);
+  --mica-gray-3: light-dark(#f4f4f5, #1c1c1e);
+  --mica-gray-4: light-dark(#ededee, #232325);
+  --mica-gray-5: light-dark(#e8e8e9, #27272a);
+  --mica-gray-6: light-dark(#d8d8d9, #333336);
+  --mica-gray-7: light-dark(#c4c4c6, #3f3f42);
+  --mica-gray-8: light-dark(#a3a3a5, #5c5c5f);
+  --mica-gray-9: light-dark(#8f8f91, #737375);
+  --mica-gray-10: light-dark(#7a7a7c, #8a8a8c);
+  --mica-gray-11: light-dark(#525252, #b3b3b3);
+  --mica-gray-12: light-dark(#171717, #f2f2f2);
+
+  /* Surfaces. raised: menus, selects, popovers and dialogs, solid with a
+     line and a shadow. hover: a highlighted item; press: pressed or on. */
+  --mica-bg: var(--mica-gray-1);
+  --mica-bg-subtle: var(--mica-gray-2);
+  --mica-surface: light-dark(#ffffff, #141414);
+  --mica-raised: light-dark(#ffffff, #141414);
+  --mica-muted: light-dark(#f4f4f5, #27272a);
+  --mica-hover: light-dark(rgb(24 24 27 / 4.5%), rgb(255 255 255 / 9%));
+  --mica-press: light-dark(rgb(24 24 27 / 10%), rgb(245 245 245 / 13%));
+  --mica-scrim: light-dark(rgb(0 0 0 / 60%), rgb(0 0 0 / 80%));
+  /* Text on the scrim, like a video's length over its picture. */
+  --mica-on-scrim: #ffffff;
+
+  /* Lines */
+  /* Lines are see-through, so they read the same on any surface. line:
+     cards, dividers and floating layers. strong: field and control borders.
+     hover: a field or control border under the pointer. */
+  --mica-line: light-dark(rgb(24 24 27 / 10%), rgb(245 245 245 / 10%));
+  --mica-line-strong: light-dark(rgb(24 24 27 / 17%), rgb(245 245 245 / 17%));
+  --mica-line-hover: light-dark(rgb(24 24 27 / 40%), rgb(245 245 245 / 40%));
+
+  /* Text */
+  --mica-text: var(--mica-gray-12);
+  --mica-text-2: var(--mica-gray-11);
+  --mica-text-3: light-dark(rgb(23 23 23 / 62%), rgb(255 255 255 / 50%));
+  --mica-text-disabled: var(--mica-gray-8);
+
+  /* Disabled: a whole control fades; an item inside a list only greys its text */
+  --mica-disabled-opacity: 0.5;
+
+  /* Accent: monochrome, as on bits-ui.com. Primary buttons, checked
+     controls, the focus ring and the current item are near-black in light
+     and near-white in dark; on-accent is the page color on top of it. */
+  --mica-accent: light-dark(#18181b, #f5f5f5);
+  --mica-accent-hover: light-dark(rgb(24 24 27 / 92%), rgb(245 245 245 / 92%));
+  --mica-on-accent: light-dark(#ffffff, #0d0d0d);
+  --mica-accent-text: var(--mica-gray-12);
+  --mica-accent-soft: light-dark(rgb(24 24 27 / 7%), rgb(255 255 255 / 12%));
+
+  /* App accent: the app's own color, for its mark and for "you are here"
+     marks (the current nav item's icon, the current row's bar, the current
+     tab, selected rows and cards). Buttons, checked controls and focus keep
+     the monochrome accent. It follows the accent until an app sets all four,
+     on :root or any wrapper; appAccent("blue") gives them for a hue. */
+  --mica-app-accent: var(--mica-accent);
+  --mica-app-accent-soft: var(--mica-accent-soft);
+  --mica-app-accent-text: var(--mica-accent-text);
+  --mica-on-app-accent: var(--mica-on-accent);
+
+  /* State colors, only for state */
+  --mica-danger: light-dark(#e11d48, #f43f5e);
+  --mica-danger-solid: light-dark(#e11d48, #f43f5e);
+  --mica-on-danger: #ffffff;
+  --mica-danger-text: light-dark(#e11d48, #fb7185);
+  --mica-danger-soft: light-dark(rgb(225 29 72 / 9%), rgb(244 63 94 / 16%));
+  --mica-ok: light-dark(#218358, #3dd68c);
+  --mica-ok-solid: #30a46c;
+  --mica-ok-text: light-dark(#1e7a52, #4ee09c);
+  --mica-ok-soft: light-dark(rgb(48 164 108 / 11%), rgb(48 164 108 / 18%));
+  --mica-on-ok: #ffffff;
+  --mica-warn: light-dark(#c26b00, #ffa057);
+  --mica-warn-solid: #f59e0b;
+  --mica-on-warn: #2b1a00;
+  --mica-warn-text: light-dark(#a35b00, #ffc062);
+  --mica-warn-soft: light-dark(rgb(255 178 36 / 16%), rgb(255 178 36 / 14%));
+  /* Info: moving or waiting on someone (in progress, in review, busy). */
+  --mica-info: light-dark(#0090ff, #70b8ff);
+  --mica-info-solid: #0090ff;
+  --mica-on-info: #ffffff;
+  --mica-info-text: light-dark(#0c6abc, #70b8ff);
+  --mica-info-soft: light-dark(rgb(0 144 255 / 11%), rgb(0 144 255 / 20%));
+
+  /* Label colors: tags, projects, avatars. Not for state. A label is a dot
+     in --mica-label-<hue> on --mica-label-<hue>-soft with normal text. */
+  --mica-label-gray: #8b8d98;
+  --mica-label-red: #e5484d;
+  --mica-label-orange: #f76b15;
+  --mica-label-amber: #ffc53d;
+  --mica-label-green: #30a46c;
+  --mica-label-teal: #12a594;
+  --mica-label-blue: #0090ff;
+  --mica-label-purple: #8e4ec6;
+  --mica-label-pink: #d6409f;
+  --mica-label-gray-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-gray) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-gray) 20%, transparent)
+  );
+  --mica-label-red-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-red) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-red) 20%, transparent)
+  );
+  --mica-label-orange-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-orange) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-orange) 20%, transparent)
+  );
+  --mica-label-amber-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-amber) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-amber) 20%, transparent)
+  );
+  --mica-label-green-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-green) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-green) 20%, transparent)
+  );
+  --mica-label-teal-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-teal) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-teal) 20%, transparent)
+  );
+  --mica-label-blue-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-blue) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-blue) 20%, transparent)
+  );
+  --mica-label-purple-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-purple) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-purple) 20%, transparent)
+  );
+  --mica-label-pink-soft: light-dark(
+    color-mix(in srgb, var(--mica-label-pink) 13%, transparent),
+    color-mix(in srgb, var(--mica-label-pink) 20%, transparent)
+  );
+
+  /* Label hue shades. -text is the hue dark enough (light) or bright enough
+     (dark) for normal text, 4.5:1 on the page and on its own -soft wash.
+     on-label-<hue> is the glyph color on the solid hue: icons, ticks and
+     bold numbers (3:1 or better), not body text. */
+  --mica-label-gray-text: light-dark(#60646c, #b0b4ba);
+  --mica-label-red-text: light-dark(#c82b30, #ff9592);
+  --mica-label-orange-text: light-dark(#b54500, #ff9e57);
+  --mica-label-amber-text: light-dark(#a15e00, #ffca16);
+  --mica-label-green-text: light-dark(#1e7850, #3dd68c);
+  --mica-label-teal-text: light-dark(#007969, #0bd8b6);
+  --mica-label-blue-text: light-dark(#0c6abc, #70b8ff);
+  --mica-label-purple-text: light-dark(#8145b5, #d19dff);
+  --mica-label-pink-text: light-dark(#bc2886, #ff8dcc);
+  --mica-on-label-gray: #ffffff;
+  --mica-on-label-red: #ffffff;
+  --mica-on-label-orange: #2b1a00;
+  --mica-on-label-amber: #2b1a00;
+  --mica-on-label-green: #ffffff;
+  --mica-on-label-teal: #ffffff;
+  --mica-on-label-blue: #ffffff;
+  --mica-on-label-purple: #ffffff;
+  --mica-on-label-pink: #ffffff;
+
+  /* Warm gradient: orange rising into amber, for a streak or a celebration. */
+  --mica-gradient-warm: linear-gradient(
+    to top,
+    var(--mica-label-orange),
+    var(--mica-label-amber)
+  );
+
+  /* Floating layers (menus, selects, popovers, palette, toasts) are solid,
+     as on bits-ui.com. The glass names stay so apps that use them keep
+     working; set them to a see-through color and a blur to bring glass back. */
+  --mica-glass: var(--mica-raised);
+  --mica-glass-line: var(--mica-line);
+  --mica-glass-filter: none;
+
+  /* Elevation, bits-ui.com's flat, offset shadows.
+     mini: buttons and controls. mini-inset: wells (switch track, tab list).
+     card: cards lifted off the page. kbd: key caps. popover: menus, selects,
+     popovers, dialogs. */
+  --mica-shadow-mini: 0 1px 0 1px light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 30%));
+  --mica-shadow-mini-inset: inset 0 1px 0 0
+    light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 50%));
+  --mica-shadow-card: 0 2px 0 1px light-dark(rgb(0 0 0 / 4%), rgb(0 0 0 / 40%));
+  --mica-shadow-kbd: 0 2px 0 0
+    light-dark(rgb(0 0 0 / 7%), rgb(255 255 255 / 7%));
+  --mica-shadow-popover: 0 7px 12px 3px
+    light-dark(rgb(24 24 27 / 10%), rgb(0 0 0 / 30%));
+
+  /* Selected text, bits-ui.com's pale yellow with black text. */
+  --mica-selection: #fdffa4;
+  --mica-on-selection: #000000;
+
+  /* Line widths: hairlines everywhere, strong for selected or dragged things */
+  --mica-line-width: 1px;
+  --mica-line-width-strong: 2px;
+
+  /* Focus: a 2px ring in the text color, 2px off the control. Fields show
+     focus with a stronger border and a soft 3px halo instead. */
+  --mica-focus-outline: 2px solid var(--mica-text);
+  --mica-focus-offset: 2px;
+  --mica-focus-ring: 0 0 0 2px var(--mica-bg), 0 0 0 4px var(--mica-text);
+  --mica-focus-field: 0 0 0 3px
+    light-dark(rgb(24 24 27 / 17%), rgb(244 244 245 / 10%));
+
+  /* Radius */
+  /* Radius. xs: items in menus and lists. sm: checkboxes, small controls.
+     md: buttons and fields. lg: large fields, toggle groups. xl: menus,
+     selects, popovers. 2xl: cards. 3xl: dialogs. */
+  --mica-radius-xs: 5px;
+  --mica-radius-sm: 6px;
+  --mica-radius-md: 9px;
+  --mica-radius-lg: 10px;
+  --mica-radius-xl: 12px;
+  --mica-radius-2xl: 16px;
+  --mica-radius-3xl: 20px;
+  --mica-radius-full: 999px;
+
+  /* Spacing, 4px steps */
+  --mica-space-1: 4px;
+  --mica-space-2: 8px;
+  --mica-space-3: 12px;
+  --mica-space-4: 16px;
+  --mica-space-5: 20px;
+  --mica-space-6: 24px;
+  --mica-space-8: 32px;
+  --mica-space-10: 40px;
+  --mica-space-12: 48px;
+  --mica-space-16: 64px;
+
+  /* Type. Families: fonts.css (imported by base.css) serves Geist and
+     Geist Mono from the package; the stacks fall back to system fonts. */
+  --mica-font-sans:
+    "Geist Variable", Geist, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    system-ui, sans-serif;
+  --mica-font-mono:
+    "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+
+  /* Size scale */
+  --mica-font-size-xs: 12px;
+  --mica-font-size-sm: 13px;
+  --mica-font-size-md: 14px;
+  --mica-font-size-lg: 15px;
+  --mica-font-size-xl: 17px;
+  --mica-font-size-2xl: 20px;
+  --mica-font-size-3xl: 28px;
+  --mica-font-size-4xl: 36px;
+  /* Text typed into fields on touch screens. Below 16px iOS zooms the page on focus. */
+  --mica-font-size-touch: 16px;
+
+  /* Weights */
+  --mica-weight-regular: 400;
+  --mica-weight-medium: 500;
+  --mica-weight-semibold: 600;
+  --mica-weight-bold: 700;
+
+  /* Line heights */
+  --mica-leading-none: 1;
+  --mica-leading-tight: 1.15;
+  --mica-leading-snug: 1.3;
+  --mica-leading: 1.45;
+  --mica-leading-relaxed: 1.6;
+
+  /* Letter spacing: tighten big text, open up small caps labels */
+  --mica-tracking-tighter: -0.025em;
+  --mica-tracking-tight: -0.01em;
+  --mica-tracking-normal: 0;
+  --mica-tracking-wide: 0.04em;
+
+  /* Type roles, as font shorthands: font: var(--mica-type-body). Pair a
+     heading role with its --mica-tracking-* value (see guidelines). */
+  --mica-type-caption: var(--mica-weight-regular) var(--mica-font-size-xs) /
+    var(--mica-leading-snug) var(--mica-font-sans);
+  --mica-type-small: var(--mica-weight-regular) var(--mica-font-size-sm) /
+    var(--mica-leading) var(--mica-font-sans);
+  --mica-type-body: var(--mica-weight-regular) var(--mica-font-size-md) /
+    var(--mica-leading) var(--mica-font-sans);
+  --mica-type-body-lg: var(--mica-weight-regular) var(--mica-font-size-lg) /
+    var(--mica-leading-relaxed) var(--mica-font-sans);
+  --mica-type-label: var(--mica-weight-medium) var(--mica-font-size-md) /
+    var(--mica-leading-snug) var(--mica-font-sans);
+  --mica-type-h4: var(--mica-weight-semibold) var(--mica-font-size-lg) /
+    var(--mica-leading-snug) var(--mica-font-sans);
+  --mica-type-h3: var(--mica-weight-semibold) var(--mica-font-size-xl) /
+    var(--mica-leading-snug) var(--mica-font-sans);
+  --mica-type-h2: var(--mica-weight-semibold) var(--mica-font-size-2xl) /
+    var(--mica-leading-tight) var(--mica-font-sans);
+  --mica-type-h1: var(--mica-weight-semibold) var(--mica-font-size-3xl) /
+    var(--mica-leading-tight) var(--mica-font-sans);
+  --mica-type-display: var(--mica-weight-bold) var(--mica-font-size-4xl) /
+    var(--mica-leading-tight) var(--mica-font-sans);
+  --mica-type-code: var(--mica-weight-regular) 0.92em / var(--mica-leading)
+    var(--mica-font-mono);
+
+  /* Sizes */
+  /* Sizes. Controls: sm for dense toolbars, md the default, lg fields and
+     touch. Rows: --mica-row for menu, select and list items, --mica-row-sm
+     for dense lists and list headers. */
+  --mica-control-sm: 32px;
+  --mica-control-md: 40px;
+  --mica-control-lg: 48px;
+  --mica-row: 40px;
+  --mica-row-sm: 32px;
+
+  /* Icons: sm inline with small text, md the default, lg in empty states
+     and touch targets. Stroke icons use --mica-icon-stroke. */
+  --mica-icon-sm: 14px;
+  --mica-icon-md: 16px;
+  --mica-icon-lg: 20px;
+  --mica-icon-xl: 24px;
+  --mica-icon-stroke: 1.5px;
+
+  /* Small parts. Chips: the pills of Badge and the key caps of Kbd. Dots:
+     the color dot in a Badge. Checks: the box of a Checkbox and the dot of
+     a RadioGroup. Tiles: the squares of IconChip and AppMark (xs fits a menu or nav row). */
+  --mica-chip-sm: 18px;
+  --mica-chip-md: 22px;
+  --mica-dot-sm: 6px;
+  --mica-dot-md: 8px;
+  --mica-check-sm: 16px;
+  --mica-check-md: 20px;
+  --mica-tile-xs: 20px;
+  --mica-tile-sm: 28px;
+  --mica-tile-md: 36px;
+  --mica-tile-lg: 40px;
+  --mica-tile-xl: 52px;
+
+  /* Layout */
+  --mica-sidebar-width: 240px;
+  --mica-header-height: 48px;
+  --mica-content-width: 720px;
+  --mica-page-width: 1200px;
+  --mica-dialog-sm: 400px;
+  --mica-dialog-md: 490px;
+  --mica-dialog-lg: 720px;
+  /* Side sheet (Sheet) width on wide screens; phones get the full screen. */
+  --mica-sheet-width: 480px;
+  /* Floating layers. Popover sm and md widths; a Menu is at least
+     menu-min-width wide, at most popover-md, and scrolls past
+     menu-max-height; a Combobox list likewise. Each also stays
+     --mica-space-4 narrower than the screen. */
+  --mica-popover-sm: 240px;
+  --mica-popover-md: 320px;
+  --mica-menu-min-width: 220px;
+  --mica-menu-max-height: 420px;
+  --mica-combobox-min-width: 180px;
+  --mica-combobox-max-width: 360px;
+  --mica-combobox-max-height: 280px;
+  /* Lists: a Board column's width and the step a tree level indents by,
+     which lines a child up under its parent's fold button. */
+  --mica-board-column-width: 264px;
+  --mica-tree-indent: 22px;
+  /* TabBar: the height of a tab and the size of its round action. */
+  --mica-tab-bar-height: 52px;
+  --mica-tab-bar-action: 60px;
+
+  /* Motion. ease for hover, press and small moves; ease-out for things
+     arriving (layers opening), ease-in for things leaving. */
+  --mica-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --mica-ease-out: cubic-bezier(0, 0, 0.58, 1);
+  --mica-ease-in: cubic-bezier(0.42, 0, 1, 1);
+  --mica-duration-fast: 100ms;
+  --mica-duration-base: 150ms;
+  --mica-duration-slow: 200ms;
+  /* Layers open from 95% scale and fade; pressed buttons shrink to 98%. */
+  --mica-enter-scale: 0.95;
+  --mica-press-scale: 0.98;
+
+  /* Layers, lowest to highest */
+  --mica-z-panel: 10;
+  --mica-z-sticky: 20;
+  --mica-z-sidebar: 30;
+  --mica-z-dialog: 50;
+  --mica-z-popover: 60;
+  --mica-z-toast: 70;
+  --mica-z-tooltip: 80;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --mica-duration-fast: 0ms;
+    --mica-duration-base: 0ms;
+    --mica-duration-slow: 0ms;
+  }
+}

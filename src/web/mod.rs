@@ -1,6 +1,7 @@
 pub mod enroll;
 pub mod handoff;
 mod login;
+mod mica;
 mod verify;
 
 use std::net::{IpAddr, SocketAddr};
@@ -134,6 +135,7 @@ pub fn static_routes() -> Router<SharedState> {
         .route("/static/admin.css", get(admin_css))
         .route("/static/inter.woff2", get(inter))
         .route("/static/logo.svg", get(logo))
+        .merge(mica::routes())
 }
 
 /// Security headers on every response, and HSTS when served over https.
