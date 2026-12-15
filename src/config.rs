@@ -325,10 +325,15 @@ impl Config {
                 .all(|a| a.ip().is_loopback()),
             "TESSERA_LISTEN, TESSERA_VERIFY_LISTEN and TESSERA_ADMIN_LISTEN must be loopback; Caddy sits in front"
         );
+        // Browsers scope cookies by host, not port: two sites on one host would share
+        // tessera's cookies.
         anyhow::ensure!(
-            self.origin.origin() != self.admin_origin.origin(),
-            "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be different sites"
+            self.origin.host_str() != self.admin_origin.host_str(),
+            "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be different hosts"
         );
+        let own_host = |u: &Url| {
+            u.host_str() == self.origin.host_str() || u.host_str() == self.admin_origin.host_str()
+        };
         for app in &self.apps {
             anyhow::ensure!(
                 app.scheme() == "https" && is_bare_origin(app),
@@ -336,14 +341,20 @@ impl Config {
                  with no path"
             );
             anyhow::ensure!(
-                app.origin() != self.origin.origin() && app.origin() != self.admin_origin.origin(),
-                "TESSERA_APPS: {app} is tessera's own site"
+                !own_host(app),
+                "TESSERA_APPS: {app} is on tessera's own host, so it would get tessera's cookies"
             );
         }
         anyhow::ensure!(
             self.mcp_resources.iter().all(|u| u.scheme() == "https"),
             "TESSERA_MCP_RESOURCES must be https"
         );
+        for uri in &self.mcp_resources {
+            anyhow::ensure!(
+                !own_host(uri),
+                "TESSERA_MCP_RESOURCES: {uri} is on tessera's own host, so it would get tessera's cookies"
+            );
+        }
         for uri in &self.oauth_redirects {
             anyhow::ensure!(
                 Url::parse(uri).is_ok_and(|u| u.scheme() == "https"
@@ -521,6 +532,16 @@ mod tests {
         ));
         assert!(refused(|c| c.apps = vec![c.origin.clone()]));
         assert!(refused(|c| c.apps = vec![c.admin_origin.clone()]));
+        // Another port on tessera's host still gets its cookies.
+        assert!(refused(
+            |c| c.apps = vec!["https://auth.example.com:8443".parse().unwrap()]
+        ));
+        assert!(refused(
+            |c| c.admin_origin = "https://auth.example.com:8443".parse().unwrap()
+        ));
+        assert!(refused(
+            |c| c.mcp_resources = vec!["https://admin.example.com:9000/mcp".parse().unwrap()]
+        ));
         // Apps no longer need to share a domain with tessera: each has its own cookie.
         assert!(!refused(|c| {
             c.apps = vec!["https://app.other.example".parse().unwrap()];
