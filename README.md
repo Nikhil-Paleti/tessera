@@ -100,6 +100,13 @@ Being able to run the command on the server is the proof that the install is you
 the same command is the way back in after losing every device. To remove a lost
 device's passkey, use `tessera passkeys list` and `tessera passkeys remove <id>`.
 
+Sign-in doesn't ask for a user name, and the login page never lists your passkeys:
+the browser offers whichever passkey it holds for this site. That needs a passkey the
+device stores itself. Phone and laptop passkeys (iCloud Keychain, Google Password
+Manager, Windows Hello, 1Password) always are; tessera asks hardware security keys to
+store theirs too. A security key added before this, without storing one, can't sign
+in: remove it and add it again.
+
 Caddy proves a request came through it with a shared key; without it, any process on the
 server could claim any client IP. Keep the key in root-only files (`chmod 600`) for both
 Caddy and tessera:

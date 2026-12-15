@@ -210,3 +210,25 @@ async fn the_admin_site_never_adds_a_first_passkey() {
         );
     }
 }
+
+/// Sign-in is discoverable, so a new passkey must be stored on the authenticator,
+/// and one added by link signs in without the server naming it.
+#[tokio::test]
+async fn new_passkeys_are_asked_to_be_discoverable() {
+    let app = TestApp::new().await;
+    let token = link(&app, "Laptop").await;
+    let options = start(&app, &token).await.json()["options"].clone();
+    let selection = &options["publicKey"]["authenticatorSelection"];
+    assert_eq!(selection["residentKey"], "required");
+    assert_eq!(selection["requireResidentKey"], true);
+
+    let mut key = SoftPasskey::new("example.com");
+    let token = link(&app, "Laptop").await;
+    assert_eq!(
+        enroll_with(&app, &token, &mut key).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let (finish, cookie) = sign_in(&app, &mut key, None).await;
+    assert_eq!(finish.status, StatusCode::OK);
+    assert!(cookie.is_some());
+}

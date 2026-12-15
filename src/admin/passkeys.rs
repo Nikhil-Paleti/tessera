@@ -49,7 +49,13 @@ pub async fn begin(
             Some(existing),
         )
         .map_err(|e| AppError::Internal(format!("start registration: {e}")))?;
-    let options = serde_json::to_value(options)?;
+    let mut options = serde_json::to_value(options)?;
+    // Sign-in is discoverable (no credential list), so the authenticator must store
+    // the passkey itself. Phone and laptop passkeys always do; a hardware security key
+    // does only when asked. webauthn-rs leaves this as "discouraged".
+    let selection = &mut options["publicKey"]["authenticatorSelection"];
+    selection["residentKey"] = "required".into();
+    selection["requireResidentKey"] = true.into();
     Ok((
         options,
         Enrolling {

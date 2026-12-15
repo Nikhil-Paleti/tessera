@@ -269,6 +269,12 @@ pub struct SoftPasskey {
     pub cred_id: Vec<u8>,
     rp_id: String,
     counter: u32,
+    /// The WebAuthn user handle it was registered under (base64url), as sent back on
+    /// sign-in.
+    user_handle: Option<String>,
+    /// False: a hardware security key that didn't store the passkey, so it can't name
+    /// the user on sign-in.
+    pub discoverable: bool,
 }
 
 impl SoftPasskey {
@@ -287,13 +293,16 @@ impl SoftPasskey {
             cred_id,
             rp_id: rp_id.to_owned(),
             counter: 0,
+            user_handle: None,
+            discoverable: true,
         }
     }
 
-    /// Register with `webauthn` the way the admin site does, and return the stored form.
-    pub fn register(&mut self, webauthn: &Webauthn, origin: &str) -> Passkey {
+    /// Register with `webauthn` under `handle`, the way the admin site does, and return
+    /// the stored form.
+    pub fn register(&mut self, webauthn: &Webauthn, origin: &str, handle: Uuid) -> Passkey {
         let (options, state) = webauthn
-            .start_passkey_registration(Uuid::new_v4(), "owner", "owner", None)
+            .start_passkey_registration(handle, "owner", "owner", None)
             .unwrap();
         let options = serde_json::to_value(options).unwrap();
         let credential: RegisterPublicKeyCredential =
@@ -307,6 +316,7 @@ impl SoftPasskey {
     pub fn create(&mut self, options: &Value, origin: &str) -> Value {
         let challenge = options["publicKey"]["challenge"].as_str().unwrap();
         let client_data = client_data("webauthn.create", challenge, origin);
+        self.user_handle = options["publicKey"]["user"]["id"].as_str().map(Into::into);
         let point = self.key.verifying_key().to_sec1_point(false);
         let xy = &point.as_bytes()[1..];
         let cose = cbor_map(vec![
@@ -355,7 +365,7 @@ impl SoftPasskey {
                 "authenticatorData": b64url(&auth_data),
                 "clientDataJSON": b64url(&client_data),
                 "signature": b64url(signature.as_bytes()),
-                "userHandle": null,
+                "userHandle": if self.discoverable { self.user_handle.clone() } else { None },
             },
         })
     }
@@ -374,9 +384,11 @@ impl SoftPasskey {
 pub async fn add_passkey(app: &TestApp, name: &str) -> SoftPasskey {
     let cfg = &app.state.cfg;
     let mut key = SoftPasskey::new(&cfg.rp_id);
+    let handle = crate::db::user_handle(app.db()).await.unwrap();
     let passkey = key.register(
         &app.state.webauthn,
         cfg.origin.as_str().trim_end_matches('/'),
+        handle,
     );
     crate::db::insert_passkey(app.db(), name, &passkey)
         .await

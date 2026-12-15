@@ -31,24 +31,22 @@ pub async fn page(
     Ok(Html(include_str!("../../static/login.html")).into_response())
 }
 
-/// Step 1: a challenge for any of the registered passkeys.
+/// Step 1: a challenge for whichever passkey the browser finds for this site.
+///
+/// Discoverable: the reply lists no credential IDs and is the same whether or not any
+/// passkey is registered, so it tells a stranger nothing about this install.
 pub async fn start(
     State(st): State<SharedState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    let passkeys: Vec<_> = db::list_passkeys(&st.db)
-        .await?
-        .into_iter()
-        .map(|p| p.passkey)
-        .collect();
-    if passkeys.is_empty() {
-        return Err(AppError::BadRequest("no passkeys registered yet"));
-    }
-    let (options, state) = st
+    let (mut options, state) = st
         .webauthn
-        .start_passkey_authentication(&passkeys)
+        .start_discoverable_authentication()
         .map_err(|e| AppError::Internal(format!("start authentication: {e}")))?;
+    // webauthn-rs asks for autofill ("conditional") mediation; the login page asks
+    // from a button, which wants the browser's normal passkey prompt.
+    options.mediation = None;
     let client = pending::client_key(&client_ip(&st.cfg, &headers, peer));
     let id = st.logins.insert(&client, state);
     Ok(Json(json!({ "id": id, "options": options })).into_response())
@@ -74,30 +72,51 @@ pub async fn finish(
         .take(&req.id)
         .ok_or(AppError::Unauthorized("login timed out, try again"))?;
 
-    let result = match st
+    // The browser says which passkey it used and the user handle stored with it.
+    let Ok((handle, cred_id)) = st
         .webauthn
-        .finish_passkey_authentication(&req.credential, &state)
-    {
+        .identify_discoverable_authentication(&req.credential)
+    else {
+        db::audit(
+            &st.db,
+            "login_failed",
+            Some("passkey sent no user handle (not discoverable)"),
+            Some(&ip),
+        )
+        .await;
+        return Err(AppError::Unauthorized(
+            "this passkey can't sign in on its own: remove it on the admin site and add it again",
+        ));
+    };
+    let stored = if handle == db::user_handle(&st.db).await? {
+        db::list_passkeys(&st.db)
+            .await?
+            .into_iter()
+            .find(|p| p.passkey.cred_id().as_slice() == cred_id)
+    } else {
+        None
+    };
+    let Some(mut stored) = stored else {
+        db::audit(
+            &st.db,
+            "login_failed",
+            Some("passkey not registered here"),
+            Some(&ip),
+        )
+        .await;
+        return Err(AppError::Unauthorized("passkey not accepted"));
+    };
+
+    let result = match st.webauthn.finish_discoverable_authentication_v2(
+        &req.credential,
+        state,
+        &stored.passkey,
+    ) {
         Ok(r) => r,
         Err(e) => {
             db::audit(&st.db, "login_failed", Some(&e.to_string()), Some(&ip)).await;
             return Err(AppError::Unauthorized("passkey not accepted"));
         }
-    };
-
-    let Some(mut stored) = db::list_passkeys(&st.db)
-        .await?
-        .into_iter()
-        .find(|p| p.passkey.cred_id() == result.cred_id())
-    else {
-        db::audit(
-            &st.db,
-            "login_failed",
-            Some("passkey was removed"),
-            Some(&ip),
-        )
-        .await;
-        return Err(AppError::Unauthorized("passkey not accepted"));
     };
     let changed = stored.passkey.update_credential(&result) == Some(true);
     db::record_passkey_use(&st.db, stored.id, changed.then_some(&stored.passkey)).await?;

@@ -178,11 +178,105 @@ async fn unknown_passkeys_and_reused_challenges_are_refused() {
     assert_eq!(again.status, StatusCode::UNAUTHORIZED);
 }
 
+/// Try to sign in with `key`; returns the finish reply.
+async fn finish_with(app: &TestApp, key: &mut SoftPasskey) -> crate::testing::Reply {
+    let start = send(&app.login, post_json("/login/start", &json!({}), &[]))
+        .await
+        .json();
+    let credential = key.get(&start["options"], "https://auth.example.com");
+    send(
+        &app.login,
+        post_json(
+            "/login/finish",
+            &json!({ "id": start["id"], "credential": credential }),
+            &[],
+        ),
+    )
+    .await
+}
+
+/// `/login/start` names no passkeys and looks the same with or without any, so it
+/// tells a stranger nothing about this install.
+#[tokio::test]
+async fn sign_in_start_reveals_nothing() {
+    let app = TestApp::new().await;
+    let empty = send(&app.login, post_json("/login/start", &json!({}), &[])).await;
+    assert_eq!(empty.status, StatusCode::OK);
+    add_passkey(&app, "laptop").await;
+    let with_key = send(&app.login, post_json("/login/start", &json!({}), &[])).await;
+    assert_eq!(with_key.status, StatusCode::OK);
+    for reply in [empty.json(), with_key.json()] {
+        let options = &reply["options"];
+        let allowed = &options["publicKey"]["allowCredentials"];
+        assert!(
+            allowed.is_null() || allowed.as_array().is_some_and(Vec::is_empty),
+            "{options}"
+        );
+        assert_eq!(options["publicKey"]["userVerification"], "required");
+        // The page asks from a button, so no autofill-only prompt.
+        assert!(options.get("mediation").is_none(), "{options}");
+    }
+}
+
 #[tokio::test]
 async fn no_passkeys_means_no_sign_in() {
     let app = TestApp::new().await;
-    let res = send(&app.login, post_json("/login/start", &json!({}), &[])).await;
-    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    let mut stranger = SoftPasskey::new("example.com");
+    let res = finish_with(&app, &mut stranger).await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    assert!(res.cookie("tessera_session").is_none());
+}
+
+/// A passkey registered on another tessera (another user handle) is refused here,
+/// even if its credential ID were somehow stored.
+#[tokio::test]
+async fn a_passkey_from_another_install_is_refused() {
+    let app = TestApp::new().await;
+    let other = TestApp::new().await;
+    let mut key = add_passkey(&other, "laptop").await;
+    // Store the same credential here too: only the user handle differs.
+    let stored: String = sqlx::query_scalar("SELECT credential FROM passkey")
+        .fetch_one(other.db())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO passkey (cred_id, name, credential, created_at) VALUES (?, 'copy', ?, 0)",
+    )
+    .bind(crate::crypto::b64url(&key.cred_id))
+    .bind(stored)
+    .execute(app.db())
+    .await
+    .unwrap();
+    crate::db::user_handle(app.db()).await.unwrap();
+    assert_eq!(
+        finish_with(&app, &mut key).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(finish_with(&other, &mut key).await.status, StatusCode::OK);
+}
+
+/// A hardware key that didn't store the passkey can't say whose it is: refused with
+/// a message saying what to do, and logged.
+#[tokio::test]
+async fn a_passkey_that_cannot_sign_in_alone_is_told_why() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "yubikey").await;
+    key.discoverable = false;
+    let res = finish_with(&app, &mut key).await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    assert!(
+        res.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("add it again"),
+        "{:?}",
+        res.json()
+    );
+    assert!(
+        audit_events(&app)
+            .await
+            .contains(&"login_failed".to_owned())
+    );
 }
 
 #[tokio::test]

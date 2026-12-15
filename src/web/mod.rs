@@ -12,7 +12,9 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use sqlx::SqlitePool;
 use tower_http::set_header::SetResponseHeaderLayer;
-use webauthn_rs::prelude::{PasskeyAuthentication, Url, Webauthn, WebauthnBuilder};
+use webauthn_rs::prelude::{
+    DiscoverableAuthentication, PasskeyAuthentication, Url, Webauthn, WebauthnBuilder,
+};
 
 use crate::config::Config;
 use crate::db;
@@ -28,7 +30,7 @@ pub struct AppState {
     pub webauthn: Webauthn,
     /// Passkey ceremonies on the admin site (adding passkeys, confirming changes).
     pub admin_webauthn: Webauthn,
-    pub logins: Pending<PasskeyAuthentication>,
+    pub logins: Pending<DiscoverableAuthentication>,
     pub enrollments: Pending<crate::admin::Enrolling>,
     pub admin_checks: Pending<PasskeyAuthentication>,
     pub confirmations: crate::admin::Confirmations,

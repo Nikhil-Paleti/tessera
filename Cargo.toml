@@ -19,7 +19,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 tower-http = { version = "0.7", features = ["set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-webauthn-rs = "0.6"
+# conditional-ui: discoverable sign-in (start_discoverable_authentication).
+webauthn-rs = { version = "0.6", features = ["conditional-ui"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
