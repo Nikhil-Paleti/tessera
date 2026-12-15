@@ -26,7 +26,7 @@ cargo run -- --dev serve
 | `TESSERA_ADMIN_PROXY_KEY` | unset | 32+ random characters, also given to Caddy |
 | `TESSERA_ADMIN_PROXY_KEY_FILE` | unset | Or read the key from this file (`chmod 600`); never pass it as a flag |
 | `TESSERA_MCP_RESOURCES` | unset | `https://mcp.nikhilpaleti.com` (comma-separated) |
-| `TESSERA_OAUTH_REDIRECTS` | Claude's callbacks | same |
+| `TESSERA_OAUTH_REDIRECTS` | Claude's and Antigravity's callbacks | same (empty for loopback clients only) |
 | `TESSERA_DEV` | unset | unset (`--dev` for local development only) |
 | `TESSERA_USER_NAME` | `owner` | your name (plain ASCII) |
 | `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | `command -v tailscale` |

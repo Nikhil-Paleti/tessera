@@ -29,7 +29,7 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let mut cli = Cli::parse();
-    cli.config.load_secrets()?;
+    cli.config.prepare()?;
     // Only the server may create the database: a recovery command run with the wrong
     // TESSERA_DB must fail, not show an empty new one.
     let serving = matches!(cli.command, Command::Serve);

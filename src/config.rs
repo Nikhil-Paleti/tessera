@@ -101,17 +101,20 @@ pub struct Config {
     #[arg(long, env = "TESSERA_ADMIN_PROXY_KEY_FILE", global = true)]
     pub admin_proxy_key_file: Option<PathBuf>,
 
-    /// Filled in by [`Config::load_secrets`] from the environment or the file above.
+    /// Filled in by [`Config::prepare`] from the environment or the file above.
     #[arg(skip)]
     pub admin_proxy_key: Option<Secret>,
 
     /// The only `https` redirect URIs OAuth clients may register (loopback is always
-    /// allowed). Others could pose as Claude on the consent page and collect codes.
+    /// allowed, which covers Claude Code, Codex and Cursor). Others could pose as a
+    /// known agent on the consent page and collect codes. The default is Claude's web
+    /// callbacks and Google Antigravity's (app and Remote Agents); set it to your own
+    /// list, or to an empty string for loopback clients only.
     #[arg(
         long,
         env = "TESSERA_OAUTH_REDIRECTS",
         value_delimiter = ',',
-        default_value = "https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback",
+        default_value = DEFAULT_OAUTH_REDIRECTS,
         global = true
     )]
     pub oauth_redirects: Vec<String>,
@@ -149,6 +152,13 @@ pub struct Config {
     pub user_name: String,
 }
 
+/// Claude (claude.ai and claude.com) and Google Antigravity (local app, then Remote
+/// Agents), as each one documents its OAuth callback.
+const DEFAULT_OAUTH_REDIRECTS: &str = "https://claude.ai/api/mcp/auth_callback,\
+https://claude.com/api/mcp/auth_callback,\
+https://antigravity.google/oauth-callback,\
+https://antigravity.google.com/oauth/callback";
+
 /// A secret that never shows up in `{:?}` output or logs.
 #[derive(Clone)]
 pub struct Secret(String);
@@ -172,9 +182,12 @@ impl std::fmt::Debug for Secret {
 const PROXY_KEY_ENV: &str = "TESSERA_ADMIN_PROXY_KEY";
 
 impl Config {
-    /// Read secrets from the environment or their files. A file must not be readable
-    /// by other users, and the same secret may not come from both places.
-    pub fn load_secrets(&mut self) -> anyhow::Result<()> {
+    /// Finish the config after parsing: drop empty list entries, so an empty
+    /// `TESSERA_OAUTH_REDIRECTS` means none, and read secrets from the environment or
+    /// their files. A file must not be readable by other users, and the same secret
+    /// may not come from both places.
+    pub fn prepare(&mut self) -> anyhow::Result<()> {
+        self.oauth_redirects.retain(|r| !r.is_empty());
         let from_env = std::env::var(PROXY_KEY_ENV).ok();
         self.admin_proxy_key = proxy_key(from_env, self.admin_proxy_key_file.as_deref())?;
         Ok(())
@@ -363,6 +376,29 @@ mod tests {
         #[cfg(not(unix))]
         let _ = mode;
         KeyFile(path)
+    }
+
+    #[test]
+    fn default_redirects() {
+        use clap::Parser;
+        let cli = Cli::try_parse_from(["tessera", "serve"]).unwrap();
+        assert_eq!(
+            cli.config.oauth_redirects,
+            [
+                "https://claude.ai/api/mcp/auth_callback",
+                "https://claude.com/api/mcp/auth_callback",
+                "https://antigravity.google/oauth-callback",
+                "https://antigravity.google.com/oauth/callback",
+            ]
+        );
+    }
+
+    #[test]
+    fn empty_redirects_mean_loopback_only() {
+        use clap::Parser;
+        let mut cli = Cli::try_parse_from(["tessera", "--oauth-redirects", "", "serve"]).unwrap();
+        cli.config.prepare().unwrap();
+        assert!(cli.config.oauth_redirects.is_empty());
     }
 
     #[test]
