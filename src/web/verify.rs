@@ -8,7 +8,10 @@
 //! Otherwise the app's own cookie decides, on the apps in `TESSERA_APPS` only; a
 //! browser without one goes through the login site to get it ([`handoff`]). All
 //! four headers are always set, so a client can never smuggle its own `X-Tessera-*`
-//! values through to the app.
+//! values through to the app. Caddy strips the client's copies first; tessera also
+//! refuses any request that still carries one under another spelling
+//! (`X-Tessera_Scope`, `X_Tessera-User`), because PHP, CGI and WSGI read `-` and
+//! `_` as the same character and would see it as the real header.
 
 use std::fmt::Write as _;
 
@@ -26,6 +29,11 @@ pub async fn verify(
     State(st): State<SharedState>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    if smuggled(&headers) {
+        return Err(AppError::Forbidden(
+            "request carries its own X-Tessera headers",
+        ));
+    }
     if let Some(secret) = bearer(&headers) {
         return match agent_grant(&st, &headers, secret).await? {
             Some(allowed) => Ok(allowed),
@@ -67,6 +75,11 @@ pub async fn verify_mcp(
     State(st): State<SharedState>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    if smuggled(&headers) {
+        return Err(AppError::Forbidden(
+            "request carries its own X-Tessera headers",
+        ));
+    }
     let presented = bearer(&headers);
     if let Some(secret) = presented {
         if let Some(origin) = app_origin(&st.cfg, &headers)
@@ -195,6 +208,26 @@ fn same_site_write(headers: &HeaderMap) -> bool {
     get("origin").is_none_or(|origin| Some(origin) == own.as_deref())
 }
 
+/// Does the client's request carry a header the app could read as one of ours?
+/// Caddy only strips exact spellings, and many app stacks treat `-` and `_` alike,
+/// so any name that becomes `x-tessera-…` with `_` read as `-` counts.
+fn smuggled(headers: &HeaderMap) -> bool {
+    headers.keys().any(|name| {
+        let name = name.as_str();
+        name.len() >= 10
+            && name.as_bytes()[..10]
+                .iter()
+                .map(|&b| {
+                    if b == b'_' {
+                        b'-'
+                    } else {
+                        b.to_ascii_lowercase()
+                    }
+                })
+                .eq(*b"x-tessera-")
+    })
+}
+
 /// The token from `Authorization: Bearer …` (the scheme is case-insensitive).
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     let (scheme, token) = headers
@@ -313,6 +346,28 @@ mod tests {
             ("upgrade", "websocket"),
             ("sec-fetch-site", "same-site")
         ])));
+    }
+
+    #[test]
+    fn any_spelling_of_our_headers_is_smuggled() {
+        for name in [
+            "x-tessera-scope",
+            "x-tessera_scope",
+            "x_tessera-user",
+            "x_tessera_via",
+            "x-tessera-admin-key",
+        ] {
+            let mut h = HeaderMap::new();
+            h.insert(
+                axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                HeaderValue::from_static("x"),
+            );
+            assert!(smuggled(&h), "{name}");
+        }
+        let mut h = HeaderMap::new();
+        h.insert("x-tesserax", HeaderValue::from_static("x"));
+        h.insert("x-forwarded-host", HeaderValue::from_static("x"));
+        assert!(!smuggled(&h));
     }
 
     #[test]

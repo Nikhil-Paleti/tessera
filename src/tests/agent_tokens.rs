@@ -144,3 +144,28 @@ async fn made_up_tokens_are_refused() {
         assert_eq!(res.status, StatusCode::UNAUTHORIZED, "{secret:?}");
     }
 }
+
+#[tokio::test]
+async fn smuggled_identity_headers_are_refused() {
+    let app = TestApp::new().await;
+    let secret = make_token(&app, "read", in_a_day()).await;
+    let bearer = format!("Bearer {secret}");
+    // PHP and CGI would read `X-Tessera_Scope` as `X-Tessera-Scope`.
+    for spoof in ["x-tessera_scope", "x_tessera-user", "x-tessera-via"] {
+        let res = send(
+            &app.verify,
+            get(
+                "/verify",
+                &[
+                    ("authorization", &bearer),
+                    ("x-forwarded-host", APP),
+                    ("x-forwarded-method", "GET"),
+                    ("x-forwarded-uri", "/api/things"),
+                    (spoof, "read-write"),
+                ],
+            ),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN, "{spoof}");
+    }
+}
