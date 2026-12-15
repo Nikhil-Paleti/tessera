@@ -8,16 +8,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use webauthn_rs::prelude::{PasskeyRegistration, RegisterPublicKeyCredential, Uuid, Webauthn};
+use webauthn_rs::prelude::{PasskeyRegistration, RegisterPublicKeyCredential, Webauthn};
 
 use super::confirm;
 use super::identity::Admin;
 use crate::db;
 use crate::error::AppError;
 use crate::web::{SharedState, client_ip};
-
-/// tessera has exactly one user, so every passkey belongs to this fixed WebAuthn user id.
-pub const USER_ID: Uuid = Uuid::from_u128(0x7e55_e2a0_51ec_4f00_9a00_0000_0000_0001);
 
 /// A passkey registration under way: the WebAuthn state and the passkey's name.
 pub struct Enrolling {
@@ -46,7 +43,7 @@ pub async fn begin(
         .collect();
     let (options, registration) = webauthn
         .start_passkey_registration(
-            USER_ID,
+            db::user_handle(&st.db).await?,
             &st.cfg.user_name,
             &st.cfg.user_name,
             Some(existing),

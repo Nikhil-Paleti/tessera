@@ -3,7 +3,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
-use webauthn_rs::prelude::Passkey;
+use webauthn_rs::prelude::{Passkey, Uuid};
 
 use crate::crypto::{b64url, now};
 use crate::error::AppError;
@@ -126,6 +126,21 @@ pub async fn record_passkey_use(
 const FAILURES_KEPT: i64 = 1_000;
 const FAILURES: [&str; 2] = ["login_failed", "confirm_failed"];
 
+/// The WebAuthn user handle for this install's passkeys. tessera has one user, so it
+/// is one value, picked at random the first time it is needed (installs from before
+/// this was random keep the handle their passkeys were made with; see migration 0011).
+pub async fn user_handle(db: &SqlitePool) -> Result<Uuid, AppError> {
+    sqlx::query("INSERT OR IGNORE INTO setting (name, value) VALUES ('webauthn_user_handle', ?)")
+        .bind(Uuid::new_v4().to_string())
+        .execute(db)
+        .await?;
+    let value: String =
+        sqlx::query_scalar("SELECT value FROM setting WHERE name = 'webauthn_user_handle'")
+            .fetch_one(db)
+            .await?;
+    Uuid::parse_str(&value).map_err(|e| AppError::Internal(format!("stored user handle: {e}")))
+}
+
 pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Option<&str>) {
     let mut res = sqlx::query("INSERT INTO audit (at, event, detail, ip) VALUES (?, ?, ?, ?)")
         .bind(now())
@@ -200,6 +215,66 @@ mod tests {
                 _ => assert!((expires - (t + year)).abs() < 60, "{name}: {expires}"),
             }
         }
+    }
+
+    fn temp_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "tessera-db-{}-{}",
+            std::process::id(),
+            crate::crypto::random_token()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn new_install_picks_its_own_user_handle() {
+        let dir = temp_dir();
+        let db = super::open(&dir.join("t.db"), true).await.unwrap();
+        let first = super::user_handle(&db).await.unwrap();
+        let again = super::user_handle(&db).await.unwrap();
+        db.close().await;
+        let other = super::open(&dir.join("u.db"), true).await.unwrap();
+        let second = super::user_handle(&other).await.unwrap();
+        other.close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(first, again, "the handle is chosen once");
+        assert_ne!(first, second, "each install gets its own");
+        assert_ne!(first, LEGACY_HANDLE);
+    }
+
+    const LEGACY_HANDLE: webauthn_rs::prelude::Uuid =
+        webauthn_rs::prelude::Uuid::from_u128(0x7e55_e2a0_51ec_4f00_9a00_0000_0000_0001);
+
+    /// An install that already has passkeys keeps the handle they were registered
+    /// under, so new passkeys and discoverable sign-in still line up with old ones.
+    #[tokio::test]
+    async fn existing_passkeys_keep_the_old_handle() {
+        let dir = temp_dir();
+        let path = dir.join("t.db");
+        let opts = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true);
+        let db = sqlx::SqlitePool::connect_with(opts).await.unwrap();
+        let migrator = sqlx::migrate!("./migrations");
+        for m in migrator.iter().filter(|m| m.version < 11) {
+            sqlx::raw_sql(m.sql.clone()).execute(&db).await.unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO passkey (cred_id, name, credential, created_at)
+             VALUES ('abc', 'Laptop', '{}', 0)",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!("../migrations/0011_settings.sql"))
+            .execute(&db)
+            .await
+            .unwrap();
+        let handle = super::user_handle(&db).await.unwrap();
+        db.close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(handle, LEGACY_HANDLE);
     }
 
     #[tokio::test]
