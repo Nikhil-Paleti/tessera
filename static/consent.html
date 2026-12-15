@@ -13,7 +13,7 @@
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
     <div class="card">
       <h1>Allow access?</h1>
-      <p class="muted"><strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you.</p>
+      <p class="muted"><strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you. It will be able to {{access}} what you can there.</p>
       <form method="post" action="/oauth/authorize">
         {{fields}}
         <button type="submit" name="decision" value="allow">Allow</button>

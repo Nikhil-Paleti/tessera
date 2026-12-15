@@ -100,14 +100,14 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
         return Err(TokenError::Grant("invalid_request"));
     };
     // Single use: the code is gone whatever happens next.
-    let row: Option<(String, String, String, String, i64)> = sqlx::query_as(
+    let row: Option<(String, String, String, String, String, i64)> = sqlx::query_as(
         "DELETE FROM oauth_code WHERE code_hash = ?
-         RETURNING client_id, redirect_uri, code_challenge, resource, expires_at",
+         RETURNING client_id, redirect_uri, code_challenge, resource, scope, expires_at",
     )
     .bind(hash_token(code))
     .fetch_optional(&st.db)
     .await?;
-    let Some((client_id, redirect_uri, challenge, resource, expires_at)) = row else {
+    let Some((client_id, redirect_uri, challenge, resource, scope, expires_at)) = row else {
         revoke(&st.db, Reused::Code, &hash_token(code), ip).await?;
         return Err(TokenError::Grant("invalid_grant"));
     };
@@ -140,11 +140,12 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
     .await?;
     sqlx::query(
         "INSERT INTO oauth_grant
-         (client_id, resource, access_hash, access_expires_at, refresh_hash, created_at, last_used_at, code_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         (client_id, resource, scope, access_hash, access_expires_at, refresh_hash, created_at, last_used_at, code_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&client_id)
     .bind(&resource)
+    .bind(&scope)
     .bind(hash_token(&access))
     .bind(t + ACCESS_SECS)
     .bind(hash_token(&refresh))
@@ -153,7 +154,7 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
     .bind(hash_token(code))
     .execute(&st.db)
     .await?;
-    Ok(issued(&access, &refresh))
+    Ok(issued(&access, &refresh, &scope))
 }
 
 async fn from_refresh(
@@ -173,12 +174,13 @@ async fn from_refresh(
     let (access, refresh) = (new_token(ACCESS_PREFIX), new_token(REFRESH_PREFIX));
     let t = now();
     // Rotate in one statement: the old refresh token stops working as the new one is issued.
-    let rotated = sqlx::query(
+    let scope: Option<String> = sqlx::query_scalar(
         "UPDATE oauth_grant
          SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, last_used_at = ?,
              prev_refresh_hash = refresh_hash
          WHERE refresh_hash = ? AND client_id = ? AND last_used_at > ? AND created_at > ?
-           AND (? IS NULL OR resource = ?)",
+           AND (? IS NULL OR resource = ?)
+         RETURNING scope",
     )
     .bind(hash_token(&access))
     .bind(t + ACCESS_SECS)
@@ -190,13 +192,14 @@ async fn from_refresh(
     .bind(t - MAX_GRANT_SECS)
     .bind(&resource)
     .bind(&resource)
-    .execute(db)
+    .fetch_optional(db)
     .await?;
-    if rotated.rows_affected() != 1 {
+    let Some(scope) = scope else {
         revoke(db, Reused::RefreshToken, &hash_token(old), ip).await?;
         return Err(TokenError::Grant("invalid_grant"));
-    }
-    Ok(issued(&access, &refresh))
+    };
+    // A refresh keeps the connection's scope; asking for more needs a new approval.
+    Ok(issued(&access, &refresh, &scope))
 }
 
 /// Remove expired codes and approvals that ran out (idle 90 days, or a year old).
@@ -254,12 +257,13 @@ async fn revoke(db: &SqlitePool, reused: Reused, hash: &str, ip: &str) -> Result
     Ok(())
 }
 
-fn issued(access: &str, refresh: &str) -> Response {
+fn issued(access: &str, refresh: &str, scope: &str) -> Response {
     Json(json!({
         "access_token": access,
         "token_type": "Bearer",
         "expires_in": ACCESS_SECS,
         "refresh_token": refresh,
+        "scope": super::oauth_scope(scope),
     }))
     .into_response()
 }
@@ -283,12 +287,12 @@ pub async fn check_access(
     db: &SqlitePool,
     secret: &str,
     resource: &str,
-) -> Result<Option<String>, AppError> {
+) -> Result<Option<Access>, AppError> {
     if !secret.starts_with(ACCESS_PREFIX) {
         return Ok(None);
     }
-    let name = sqlx::query_scalar(
-        "SELECT c.name FROM oauth_grant g JOIN oauth_client c ON c.client_id = g.client_id
+    let access = sqlx::query_as(
+        "SELECT c.name AS client, g.scope FROM oauth_grant g JOIN oauth_client c ON c.client_id = g.client_id
          WHERE g.access_hash = ? AND g.resource = ? AND g.access_expires_at > ?",
     )
     .bind(hash_token(secret))
@@ -296,7 +300,15 @@ pub async fn check_access(
     .bind(now())
     .fetch_optional(db)
     .await?;
-    Ok(name)
+    Ok(access)
+}
+
+/// What an OAuth access token gives: the connected app's name and `read` or
+/// `read-write`.
+#[derive(sqlx::FromRow)]
+pub struct Access {
+    pub client: String,
+    pub scope: String,
 }
 
 #[cfg(test)]

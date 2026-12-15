@@ -124,6 +124,7 @@ struct ConnectionRow {
     id: i64,
     client: String,
     resource: String,
+    scope: String,
     created_at: i64,
     last_used_at: i64,
 }
@@ -171,7 +172,7 @@ async fn overview(
     .fetch_all(&st.db)
     .await?;
     let connections = sqlx::query_as(
-        "SELECT g.id, c.name AS client, g.resource, g.created_at, g.last_used_at
+        "SELECT g.id, c.name AS client, g.resource, g.scope, g.created_at, g.last_used_at
          FROM oauth_grant g JOIN oauth_client c ON c.client_id = g.client_id
          ORDER BY g.last_used_at DESC",
     )

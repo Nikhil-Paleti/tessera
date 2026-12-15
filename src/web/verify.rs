@@ -52,9 +52,16 @@ pub async fn verify_mcp(
     let presented = bearer(&headers);
     if let Some(secret) = presented {
         if let Some(origin) = app_origin(&st.cfg, &headers)
-            && let Some(client) = oauth::check_access(&st.db, secret, &origin).await?
+            && let Some(access) = oauth::check_access(&st.db, secret, &origin).await?
         {
-            return Ok(allow(&st.cfg.user_name, "oauth", &client, "read-write"));
+            // MCP sends every call as a POST, so tessera can't tell reads from
+            // writes here: the MCP server must honour `X-Tessera-Scope: read`.
+            return Ok(allow(
+                &st.cfg.user_name,
+                "oauth",
+                &access.client,
+                &access.scope,
+            ));
         }
         if let Some(allowed) = agent_grant(&st, &headers, secret).await? {
             return Ok(allowed);

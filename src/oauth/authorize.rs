@@ -14,7 +14,7 @@ use serde::Deserialize;
 use webauthn_rs::prelude::Url;
 
 use super::register::{redirect_matches, valid_redirect};
-use super::{default_resource, issuer, resource_origin};
+use super::{default_resource, granted_scope, issuer, resource_origin};
 use crate::config::Config;
 use crate::crypto::{hash_token, now, random_token};
 use crate::db;
@@ -89,6 +89,13 @@ pub async fn page(
                 "redirect_host",
                 &escape_html(checked.redirect.host_str().unwrap_or("")),
             ),
+            (
+                "access",
+                match granted_scope(params.scope.as_deref()) {
+                    "read" => "read, but not change,",
+                    _ => "read and change",
+                },
+            ),
             ("fields", &hidden),
         ],
     );
@@ -140,19 +147,21 @@ pub async fn decide(
         .execute(&st.db)
         .await?;
     let code = random_token();
+    let scope = granted_scope(form.params.scope.as_deref());
     sqlx::query(
-        "INSERT INTO oauth_code (code_hash, client_id, redirect_uri, code_challenge, resource, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO oauth_code (code_hash, client_id, redirect_uri, code_challenge, resource, scope, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(hash_token(&code))
     .bind(&form.params.client_id)
     .bind(&form.params.redirect_uri)
     .bind(&form.params.code_challenge)
     .bind(&checked.resource)
+    .bind(scope)
     .bind(t + CODE_SECS)
     .execute(&st.db)
     .await?;
-    let detail = format!("{} for {}", checked.client_name, checked.resource);
+    let detail = format!("{} for {}, {scope}", checked.client_name, checked.resource);
     db::audit(
         &st.db,
         "connection_allowed",

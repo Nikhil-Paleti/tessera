@@ -21,6 +21,31 @@ pub use authorize::{decide as authorize_decide, page as authorize_page};
 pub use register::register;
 pub use token::{check_access, sweep, token};
 
+/// The scopes a client may ask for. `write` includes `read`.
+const SCOPES: [&str; 2] = ["read", "write"];
+
+/// What a connection may do, from the `scope` a client asked for: `read` alone means
+/// read-only; anything else, including no scope at all (Claude asks for none), means
+/// read-write. Values other than `read` and `write` are ignored (RFC 6749 §3.3 lets
+/// the server grant a different scope, and the token response says which).
+pub fn granted_scope(requested: Option<&str>) -> &'static str {
+    let asked: Vec<&str> = requested.unwrap_or("").split_ascii_whitespace().collect();
+    if asked.contains(&"read") && !asked.contains(&"write") {
+        "read"
+    } else {
+        "read-write"
+    }
+}
+
+/// The scope as OAuth writes it, for the token response.
+fn oauth_scope(scope: &str) -> &'static str {
+    if scope == "read" {
+        "read"
+    } else {
+        "read write"
+    }
+}
+
 /// `GET /.well-known/oauth-authorization-server` on the tessera host.
 pub async fn server_metadata(State(st): State<SharedState>) -> Json<Value> {
     let issuer = issuer(&st.cfg);
@@ -34,6 +59,7 @@ pub async fn server_metadata(State(st): State<SharedState>) -> Json<Value> {
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"],
         "authorization_response_iss_parameter_supported": true,
+        "scopes_supported": SCOPES,
     }))
 }
 
@@ -61,6 +87,7 @@ pub async fn resource_metadata(
         "resource": resource,
         "authorization_servers": [issuer(&st.cfg)],
         "bearer_methods_supported": ["header"],
+        "scopes_supported": SCOPES,
     })))
 }
 
@@ -103,5 +130,18 @@ mod tests {
         assert_eq!(resource_origin(&cfg, "http://mcp.example.com"), None);
         assert_eq!(resource_origin(&cfg, "not a url"), None);
         assert_eq!(issuer(&cfg), "https://auth.example.com");
+    }
+
+    #[test]
+    fn read_alone_is_read_only() {
+        assert_eq!(granted_scope(Some("read")), "read");
+        assert_eq!(granted_scope(Some("  read offline_access ")), "read");
+        assert_eq!(granted_scope(Some("read write")), "read-write");
+        assert_eq!(granted_scope(Some("write")), "read-write");
+        assert_eq!(granted_scope(Some("")), "read-write");
+        assert_eq!(granted_scope(None), "read-write");
+        assert_eq!(granted_scope(Some("readwrite")), "read-write");
+        assert_eq!(oauth_scope("read"), "read");
+        assert_eq!(oauth_scope("read-write"), "read write");
     }
 }

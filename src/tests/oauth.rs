@@ -60,6 +60,10 @@ async fn swap(app: &TestApp, fields: &[(&str, &str)]) -> Reply {
 }
 
 async fn mcp(app: &TestApp, access: &str) -> StatusCode {
+    mcp_reply(app, access).await.status
+}
+
+async fn mcp_reply(app: &TestApp, access: &str) -> Reply {
     let bearer = format!("Bearer {access}");
     send(
         &app.login,
@@ -75,12 +79,16 @@ async fn mcp(app: &TestApp, access: &str) -> StatusCode {
         ),
     )
     .await
-    .status
 }
 
 /// Register, sign in, allow on the consent page and swap the code. Returns the
 /// client id and the token response.
 async fn connect(app: &TestApp) -> (String, Value) {
+    connect_with_scope(app, None).await
+}
+
+/// [`connect`], asking for `scope`.
+async fn connect_with_scope(app: &TestApp, scope: Option<&str>) -> (String, Value) {
     let client_id = register(app, &[REDIRECT]).await.json()["client_id"]
         .as_str()
         .unwrap()
@@ -90,6 +98,7 @@ async fn connect(app: &TestApp) -> (String, Value) {
     let cookie = cookie.unwrap();
     let challenge = challenge();
     let mut fields = authorize_fields(&client_id, &challenge);
+    fields.extend(scope.map(|s| ("scope", s)));
     fields.push(("decision", "allow"));
     let allowed = send(
         &app.login,
@@ -448,4 +457,90 @@ async fn refresh_rotates_and_reuse_ends_the_connection() {
             .await
             .unwrap();
     assert_eq!(revoked.len(), 1);
+}
+
+#[tokio::test]
+async fn no_scope_means_read_and_write() {
+    let app = TestApp::new().await;
+    let (_, tokens) = connect(&app).await;
+    assert_eq!(tokens["scope"], "read write");
+    let res = mcp_reply(&app, tokens["access_token"].as_str().unwrap()).await;
+    assert_eq!(res.header("x-tessera-scope"), Some("read-write"));
+    assert_eq!(res.header("x-tessera-via"), Some("oauth"));
+}
+
+#[tokio::test]
+async fn a_read_connection_stays_read_only() {
+    let app = TestApp::new().await;
+    let (client_id, tokens) = connect_with_scope(&app, Some("read offline_access")).await;
+    assert_eq!(tokens["scope"], "read");
+    let res = mcp_reply(&app, tokens["access_token"].as_str().unwrap()).await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(res.header("x-tessera-scope"), Some("read"));
+
+    // Refreshing keeps it read-only, whatever the refresh asks for.
+    let refreshed = swap(
+        &app,
+        &[
+            ("grant_type", "refresh_token"),
+            ("client_id", &client_id),
+            ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+            ("scope", "read write"),
+        ],
+    )
+    .await
+    .json();
+    assert_eq!(refreshed["scope"], "read");
+    let res = mcp_reply(&app, refreshed["access_token"].as_str().unwrap()).await;
+    assert_eq!(res.header("x-tessera-scope"), Some("read"));
+}
+
+#[tokio::test]
+async fn the_consent_page_says_what_access_is_asked_for() {
+    let app = TestApp::new().await;
+    let client_id = register(&app, &[REDIRECT]).await.json()["client_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let cookie = cookie.unwrap();
+    let challenge = challenge();
+    for (scope, says) in [
+        (None, "read and change"),
+        (Some("read"), "read, but not change,"),
+    ] {
+        let mut fields = authorize_fields(&client_id, &challenge);
+        fields.extend(scope.map(|s| ("scope", s)));
+        let mut url = Url::parse("https://auth.example.com/oauth/authorize").unwrap();
+        url.query_pairs_mut().extend_pairs(&fields);
+        let path = format!("{}?{}", url.path(), url.query().unwrap());
+        let page = send(&app.login, get(&path, &[("cookie", &cookie)])).await;
+        let html = String::from_utf8(page.body).unwrap();
+        assert!(html.contains(says), "{scope:?}");
+    }
+}
+
+#[tokio::test]
+async fn metadata_lists_the_scopes() {
+    let app = TestApp::new().await;
+    let server = send(
+        &app.login,
+        get("/.well-known/oauth-authorization-server", &[]),
+    )
+    .await;
+    assert_eq!(server.json()["scopes_supported"], json!(["read", "write"]));
+    let resource = send(
+        &app.login,
+        get(
+            "/.well-known/oauth-protected-resource/mcp",
+            &[("host", "mcp.example.com")],
+        ),
+    )
+    .await;
+    assert_eq!(
+        resource.json()["scopes_supported"],
+        json!(["read", "write"])
+    );
+    assert_eq!(resource.json()["resource"], "https://mcp.example.com/mcp");
 }

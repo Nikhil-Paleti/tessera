@@ -122,7 +122,7 @@ async function refresh() {
   fill("connections", data.connections.map((c) =>
     row(
       c.client,
-      `${c.resource.replace(/^https?:\/\//, "")} · allowed ${date(c.created_at)} · used ${ago(c.last_used_at)}`,
+      `${c.resource.replace(/^https?:\/\//, "")} · ${c.scope === "read" ? "read only" : "read & write"} · allowed ${date(c.created_at)} · used ${ago(c.last_used_at)}`,
       quiet("Disconnect", `Disconnect "${c.client}" from ${c.resource}?`, () => send("DELETE", `/api/connections/${c.id}`)),
     )), "Nothing connected yet.");
 
