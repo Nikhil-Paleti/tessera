@@ -79,7 +79,7 @@ with your domain throughout.
 
 The admin site is reachable only over your tailnet, and tessera asks `tailscale
 whois` who is calling. Limit the server to your own devices with the access rule in
-the main README ("Tailscale access rule").
+[how it works](../docs/how-it-works.md#tailscale-access-rule).
 
 ## Upgrading
 
