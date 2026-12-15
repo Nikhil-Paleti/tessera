@@ -15,6 +15,8 @@
 - The admin page asks for a passkey when the admin site isn't on Tailscale, shows which
   passkey you signed in with, and has a Sign out button. When the 10 minutes run out,
   it asks again.
+- A guide for running tessera on one machine with no DNS names:
+  [docs/one-machine.md](docs/one-machine.md).
 
 ### Changed
 

@@ -74,6 +74,7 @@ tessera won't start with unsafe settings, and the error names the one to fix. Th
 
 - [How it works](docs/how-it-works.md): ports, the headers your apps get, cookies, agent tokens, MCP, the admin site and recovery.
 - [Settings](docs/config.md): every environment variable.
+- [One machine, no DNS names](docs/one-machine.md): localhost, SSH from a laptop, agents on other hosts, and why one shared name is refused.
 - [Deploying](deploy/README.md): a full server setup with Caddy, Tailscale and systemd.
 - [Threat model](docs/threat-model.md): what tessera protects, from whom, and what it relies on.
 - [Changelog](CHANGELOG.md), with upgrade steps.
