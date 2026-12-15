@@ -45,6 +45,14 @@ impl Confirmations {
         token
     }
 
+    /// Forget one confirmation, e.g. on sign-out.
+    fn end(&self, token: &str) {
+        self.0
+            .lock()
+            .expect("confirm lock poisoned")
+            .remove(&hash_token(token));
+    }
+
     /// Forget every confirmation, e.g. when a passkey is removed.
     pub fn clear(&self) {
         self.0.lock().expect("confirm lock poisoned").clear();
@@ -92,7 +100,7 @@ async fn confirmed(st: &SharedState, headers: &HeaderMap) -> Result<bool, AppErr
     Ok(false)
 }
 
-async fn passkey_count(st: &SharedState) -> Result<i64, AppError> {
+pub(super) async fn passkey_count(st: &SharedState) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar("SELECT COUNT(*) FROM passkey")
         .fetch_one(&st.db)
         .await?)
@@ -123,8 +131,8 @@ pub async fn start(State(st): State<SharedState>) -> Result<Json<serde_json::Val
 
 #[derive(Deserialize)]
 pub struct FinishRequest {
-    id: String,
-    credential: PublicKeyCredential,
+    pub(super) id: String,
+    pub(super) credential: PublicKeyCredential,
 }
 
 /// Step 2: check the signature, then allow changes for five minutes.
@@ -135,6 +143,23 @@ pub async fn finish(
     Json(req): Json<FinishRequest>,
 ) -> Result<Response, AppError> {
     let ip = client_ip(&st.cfg, &headers, peer);
+    let (id, name) = check_passkey(&st, &ip, req, "confirm_failed").await?;
+    db::audit(&st.db, "admin_confirmed", Some(&name), Some(&ip)).await;
+    Ok((
+        [(header::SET_COOKIE, grant_cookie(&st, id))],
+        Json(json!({ "ok": true })),
+    )
+        .into_response())
+}
+
+/// The passkey answering an admin challenge from [`start`]: its id and name, once
+/// the signature checks out. A bad answer is audited as `failed`.
+pub(super) async fn check_passkey(
+    st: &SharedState,
+    ip: &str,
+    req: FinishRequest,
+    failed: &str,
+) -> Result<(i64, String), AppError> {
     let state = st
         .admin_checks
         .take(&req.id)
@@ -143,7 +168,7 @@ pub async fn finish(
         .admin_webauthn
         .finish_passkey_authentication(&req.credential, &state)
     else {
-        db::audit(&st.db, "confirm_failed", None, Some(&ip)).await;
+        db::audit(&st.db, failed, None, Some(ip)).await;
         return Err(AppError::Unauthorized("passkey not accepted"));
     };
     let Some(mut stored) = db::list_passkeys(&st.db)
@@ -155,24 +180,42 @@ pub async fn finish(
     };
     let changed = stored.passkey.update_credential(&result) == Some(true);
     db::record_passkey_use(&st.db, stored.id, changed.then_some(&stored.passkey)).await?;
-    db::audit(&st.db, "admin_confirmed", Some(&stored.name), Some(&ip)).await;
+    Ok((stored.id, stored.name))
+}
 
-    let secure = if st.cfg.admin_origin.scheme() == "https" {
+/// A `Set-Cookie` value allowing changes for five minutes, for `passkey_id`.
+pub(super) fn grant_cookie(st: &SharedState, passkey_id: i64) -> String {
+    format!(
+        "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{}",
+        cookie_name(st),
+        st.confirmations.grant(passkey_id),
+        VALID.as_secs(),
+        secure(st)
+    )
+}
+
+/// A `Set-Cookie` value that ends this browser's confirmation, server side too.
+pub(super) fn end_cookie(st: &SharedState, headers: &HeaderMap) -> String {
+    for t in cookies(headers, cookie_name(st)) {
+        st.confirmations.end(t);
+    }
+    format!(
+        "{}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{}",
+        cookie_name(st),
+        secure(st)
+    )
+}
+
+pub(super) fn secure(st: &SharedState) -> &'static str {
+    if st.cfg.admin_origin.scheme() == "https" {
         "; Secure"
     } else {
         ""
-    };
-    let set = format!(
-        "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{secure}",
-        cookie_name(&st),
-        st.confirmations.grant(stored.id),
-        VALID.as_secs()
-    );
-    Ok(([(header::SET_COOKIE, set)], Json(json!({ "ok": true }))).into_response())
+    }
 }
 
 /// Every value sent for cookie `name`.
-fn cookies<'a>(headers: &'a HeaderMap, name: &'a str) -> impl Iterator<Item = &'a str> {
+pub(super) fn cookies<'a>(headers: &'a HeaderMap, name: &'a str) -> impl Iterator<Item = &'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()

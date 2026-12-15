@@ -7,6 +7,11 @@
 - `tessera setup` prints the one-time passkey link and a QR code of it, so you can open
   it on the same device or scan it with a phone. `tessera enroll` still works as
   another name for it.
+- `TESSERA_ADMIN_TAILSCALE=off` opens the admin site to any device, behind a passkey
+  sign-in that lasts 10 minutes. Tailscale is then not needed at all. Unset, it is `on`
+  whenever `TESSERA_ADMIN_LOGIN` is set, so an upgrade changes nothing.
+- Signing out of the login site, or "sign out everywhere" on the admin site, also ends
+  admin-site sign-ins.
 
 ### Fixed
 

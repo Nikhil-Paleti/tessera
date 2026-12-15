@@ -35,6 +35,8 @@ pub struct AppState {
     pub enrollments: Pending<crate::admin::Enrolling>,
     pub admin_checks: Pending<PasskeyAuthentication>,
     pub confirmations: crate::admin::Confirmations,
+    /// Passkey sign-ins to the admin site, when it isn't kept on the tailnet.
+    pub admin_sessions: crate::admin::AdminSessions,
     /// Requests per client to the routes in [`router`] that anyone may call.
     pub limits: crate::ratelimit::RateLimit,
 }
@@ -63,6 +65,7 @@ impl AppState {
             enrollments: Pending::new(),
             admin_checks: Pending::new(),
             confirmations: crate::admin::Confirmations::new(),
+            admin_sessions: crate::admin::AdminSessions::new(),
             limits: crate::ratelimit::RateLimit::new(crate::ratelimit::PER_MINUTE),
         }))
     }
@@ -234,6 +237,10 @@ async fn logout(
     }
     if let Some(s) = session::current(&st.db, &st.cfg, &headers).await? {
         session::delete(&st.db, &s.id_hash).await?;
+        // One owner, one sign-out: the admin site's sign-ins end with it. Only a real
+        // session can do this, so a stranger's post can't sign the owner out there.
+        st.admin_sessions.clear();
+        st.confirmations.clear();
         db::audit(
             &st.db,
             "logout",

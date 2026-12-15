@@ -2,6 +2,7 @@
 //! Caddy and browsers send them.
 
 mod admin;
+mod admin_sign_in;
 mod agent_tokens;
 mod enroll;
 mod oauth;

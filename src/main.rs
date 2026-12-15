@@ -104,8 +104,17 @@ async fn passkeys(db: &SqlitePool, action: PasskeyAction) -> anyhow::Result<()> 
 
 async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     cfg.check()?;
-    if !cfg.is_dev() {
-        admin::wait_for_tailscale(&cfg).await?;
+    if cfg.admin_via_tailscale() {
+        if !cfg.is_dev() {
+            admin::wait_for_tailscale(&cfg).await?;
+        }
+    } else {
+        tracing::info!(
+            "admin site: any device, after a passkey sign-in (TESSERA_ADMIN_TAILSCALE=off)"
+        );
+        if cfg.admin_login.is_some() {
+            tracing::warn!("TESSERA_ADMIN_LOGIN is ignored while TESSERA_ADMIN_TAILSCALE=off");
+        }
     }
     let state = web::AppState::new(cfg.clone(), db)?;
     if cfg.is_dev() {

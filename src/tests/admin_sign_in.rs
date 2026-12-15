@@ -1,0 +1,289 @@
+//! The admin site without Tailscale (`TESSERA_ADMIN_TAILSCALE=off`): any device, after
+//! a passkey sign-in.
+
+use axum::http::StatusCode;
+use serde_json::json;
+
+use crate::config::{Config, OnOff};
+use crate::testing::{
+    OTHER_IP, OWNER_IP, SoftPasskey, TestApp, add_passkey, admin_request, post_json, send, sign_in,
+};
+
+/// Somewhere on the internet, not on the tailnet.
+const PHONE_IP: &str = "203.0.113.9";
+
+fn off() -> Config {
+    let mut cfg = Config::for_tests();
+    cfg.admin_tailscale = Some(OnOff::Off);
+    cfg
+}
+
+#[tokio::test]
+async fn the_page_loads_for_anyone_but_its_api_needs_a_sign_in() {
+    let app = TestApp::with(off()).await;
+    for from in [OWNER_IP, OTHER_IP, PHONE_IP] {
+        let page = send(&app.admin, admin_request("GET", "/", None, from, &[])).await;
+        assert_eq!(page.status, StatusCode::OK);
+        let api = send(
+            &app.admin,
+            admin_request("GET", "/api/overview", None, from, &[]),
+        )
+        .await;
+        // Being the owner's tailnet device counts for nothing once Tailscale is off.
+        assert_eq!(api.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(api.json()["error"], "sign_in_required");
+    }
+}
+
+#[tokio::test]
+async fn a_forged_admin_cookie_gets_nothing() {
+    let app = TestApp::with(off()).await;
+    let res = send(
+        &app.admin,
+        admin_request(
+            "GET",
+            "/api/overview",
+            None,
+            PHONE_IP,
+            &[("cookie", "__Host-tessera_admin=made-up")],
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_host_and_origin_checks_still_hold() {
+    let app = TestApp::with(off()).await;
+    let mut req = admin_request("GET", "/", None, PHONE_IP, &[]);
+    req.headers_mut()
+        .insert("host", "evil.example".parse().unwrap());
+    assert_eq!(send(&app.admin, req).await.status, StatusCode::FORBIDDEN);
+    let mut req = admin_request("POST", "/api/confirm/start", None, PHONE_IP, &[]);
+    req.headers_mut()
+        .insert("origin", "https://evil.example".parse().unwrap());
+    assert_eq!(send(&app.admin, req).await.status, StatusCode::FORBIDDEN);
+}
+
+/// Sign in to the admin site with `key` from `from`. The `Cookie` header value for the
+/// sign-in and the confirmation, or the failed reply's status.
+async fn admin_sign_in(
+    app: &TestApp,
+    key: &mut SoftPasskey,
+    from: &str,
+) -> Result<String, StatusCode> {
+    let start = send(
+        &app.admin,
+        admin_request("POST", "/api/signin/start", Some(&json!({})), from, &[]),
+    )
+    .await;
+    if start.status != StatusCode::OK {
+        return Err(start.status);
+    }
+    let start = start.json();
+    let credential = key.get(&start["options"], "https://admin.example.com");
+    let finish = send(
+        &app.admin,
+        admin_request(
+            "POST",
+            "/api/signin/finish",
+            Some(&json!({ "id": start["id"], "credential": credential })),
+            from,
+            &[],
+        ),
+    )
+    .await;
+    if finish.status != StatusCode::OK {
+        return Err(finish.status);
+    }
+    let session = finish.cookie("__Host-tessera_admin").unwrap();
+    let confirmed = finish.cookie("__Host-tessera_admin_ok").unwrap();
+    Ok(format!("{session}; {confirmed}"))
+}
+
+async fn overview(app: &TestApp, cookie: &str, from: &str) -> StatusCode {
+    send(
+        &app.admin,
+        admin_request("GET", "/api/overview", None, from, &[("cookie", cookie)]),
+    )
+    .await
+    .status
+}
+
+async fn audit_events(app: &TestApp) -> Vec<String> {
+    sqlx::query_scalar("SELECT event FROM audit ORDER BY id")
+        .fetch_all(app.db())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_passkey_signs_in_from_any_device_and_can_change_access_at_once() {
+    let app = TestApp::with(off()).await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = admin_sign_in(&app, &mut key, PHONE_IP).await.unwrap();
+    assert_eq!(overview(&app, &cookie, PHONE_IP).await, StatusCode::OK);
+    // The sign-in used a passkey just now, so adding another needs no second press.
+    let add = send(
+        &app.admin,
+        admin_request(
+            "POST",
+            "/api/passkeys/start",
+            Some(&json!({ "name": "phone" })),
+            PHONE_IP,
+            &[("cookie", &cookie)],
+        ),
+    )
+    .await;
+    assert_eq!(add.status, StatusCode::OK);
+    assert!(
+        audit_events(&app)
+            .await
+            .contains(&"admin_signed_in".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_passkey_cannot_sign_in() {
+    let app = TestApp::with(off()).await;
+    add_passkey(&app, "laptop").await;
+    let mut stranger = SoftPasskey::new(&app.state.cfg.rp_id);
+    assert_eq!(
+        admin_sign_in(&app, &mut stranger, PHONE_IP).await,
+        Err(StatusCode::UNAUTHORIZED)
+    );
+    assert!(
+        audit_events(&app)
+            .await
+            .contains(&"admin_sign_in_failed".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn with_no_passkeys_the_sign_in_points_to_tessera_setup() {
+    let app = TestApp::with(off()).await;
+    let start = send(
+        &app.admin,
+        admin_request("POST", "/api/signin/start", Some(&json!({})), PHONE_IP, &[]),
+    )
+    .await;
+    assert_eq!(start.status, StatusCode::BAD_REQUEST);
+    assert!(
+        start.json()["error"]
+            .as_str()
+            .unwrap()
+            .contains("tessera setup")
+    );
+}
+
+#[tokio::test]
+async fn signing_out_of_the_admin_site_ends_the_sign_in() {
+    let app = TestApp::with(off()).await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = admin_sign_in(&app, &mut key, PHONE_IP).await.unwrap();
+    let out = send(
+        &app.admin,
+        admin_request(
+            "POST",
+            "/api/signout",
+            Some(&json!({})),
+            PHONE_IP,
+            &[("cookie", &cookie)],
+        ),
+    )
+    .await;
+    assert_eq!(out.status, StatusCode::OK);
+    // The browser drops the cookie, and a copy kept elsewhere is no good either.
+    assert_eq!(
+        out.cookie("__Host-tessera_admin").as_deref(),
+        Some("__Host-tessera_admin=")
+    );
+    assert_eq!(
+        overview(&app, &cookie, PHONE_IP).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(
+        audit_events(&app)
+            .await
+            .contains(&"admin_signed_out".to_owned())
+    );
+}
+
+/// One owner, one sign-out: leaving from an app (through the login site) also ends
+/// the admin site's sign-in.
+#[tokio::test]
+async fn signing_out_of_the_login_site_ends_the_admin_sign_in() {
+    let app = TestApp::with(off()).await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, login) = sign_in(&app, &mut key, None).await;
+    let login = login.unwrap();
+    let cookie = admin_sign_in(&app, &mut key, PHONE_IP).await.unwrap();
+
+    // A stranger's post to /logout, with no session, changes nothing.
+    send(
+        &app.login,
+        post_json(
+            "/logout",
+            &json!({}),
+            &[("origin", "https://auth.example.com")],
+        ),
+    )
+    .await;
+    assert_eq!(overview(&app, &cookie, PHONE_IP).await, StatusCode::OK);
+
+    let out = send(
+        &app.login,
+        post_json(
+            "/logout",
+            &json!({}),
+            &[("cookie", &login), ("origin", "https://auth.example.com")],
+        ),
+    )
+    .await;
+    assert!(out.status.is_redirection());
+    assert_eq!(
+        overview(&app, &cookie, PHONE_IP).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn sign_out_everywhere_ends_admin_sign_ins_too() {
+    let app = TestApp::with(off()).await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = admin_sign_in(&app, &mut key, PHONE_IP).await.unwrap();
+    let res = send(
+        &app.admin,
+        admin_request(
+            "DELETE",
+            "/api/sessions",
+            None,
+            PHONE_IP,
+            &[("cookie", &cookie)],
+        ),
+    )
+    .await;
+    assert!(res.status.is_success());
+    assert_eq!(
+        overview(&app, &cookie, PHONE_IP).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+/// With Tailscale on (every install that sets `TESSERA_ADMIN_LOGIN`), a passkey sign-in
+/// opens nothing from outside the owner's tailnet.
+#[tokio::test]
+async fn with_tailscale_on_a_sign_in_cookie_is_not_enough() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = admin_sign_in(&app, &mut key, OWNER_IP).await.unwrap();
+    assert_eq!(overview(&app, &cookie, OWNER_IP).await, StatusCode::OK);
+    assert_eq!(
+        overview(&app, &cookie, OTHER_IP).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        overview(&app, &cookie, PHONE_IP).await,
+        StatusCode::FORBIDDEN
+    );
+}

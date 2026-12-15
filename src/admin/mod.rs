@@ -1,16 +1,19 @@
-//! Admin site. Its own listener, which Caddy serves only on the Tailscale IP.
-//! Every request must come from the configured Tailscale login (or, in local dev,
-//! from this machine), use the admin host name, and, if it changes anything,
-//! come from the admin page itself (`Origin` check).
+//! Admin site, on its own listener. Every request must use the admin host name and,
+//! if it changes anything, come from the admin page itself (`Origin` check). Who gets
+//! in depends on `TESSERA_ADMIN_TAILSCALE`: with it on, only the configured Tailscale
+//! login's devices (or, in local dev, this machine); with it off, any device that
+//! signed in to the admin site with a passkey in the last ten minutes.
 
 mod confirm;
 mod identity;
 mod passkeys;
+mod signin;
 mod tokens;
 
 pub use confirm::Confirmations;
 pub use identity::wait_for_tailscale;
 pub use passkeys::{Enrolling, begin as begin_passkey, store as store_passkey};
+pub use signin::AdminSessions;
 
 use std::net::SocketAddr;
 
@@ -30,8 +33,18 @@ use crate::web::{self, SharedState, client_ip};
 use identity::Admin;
 
 pub fn router(state: SharedState) -> Router {
+    // Callable without signing in when the admin site is public, and each costs a
+    // passkey check.
+    let limited = Router::new()
+        .route("/api/signin/start", post(signin::start))
+        .route("/api/signin/finish", post(signin::finish))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::ratelimit::limit,
+        ));
     let app = Router::new()
         .route("/", get(page))
+        .route("/api/signout", post(signin::sign_out))
         .route("/api/overview", get(overview))
         .route("/api/confirm/start", post(confirm::start))
         .route("/api/confirm/finish", post(confirm::finish))
@@ -43,6 +56,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/connections/{id}", delete(end_connection))
         .route("/api/sessions", delete(end_all_sessions))
         .route("/api/sessions/{id}", delete(end_session))
+        .merge(limited)
         .merge(web::static_routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_admin));
     let hsts = state.cfg.secure_cookies();
@@ -63,11 +77,29 @@ async fn require_admin(
     if changes_state && !origin_matches(origin, req.headers()) {
         return AppError::Forbidden("cross-site request").into_response();
     }
-    let Some(admin) = identity::admin_login(&st.cfg, req.headers(), peer).await else {
-        return AppError::Forbidden("this Tailscale login is not allowed").into_response();
-    };
-    req.extensions_mut().insert(admin);
-    next.run(req).await
+    if st.cfg.admin_via_tailscale() {
+        let Some(admin) = identity::admin_login(&st.cfg, req.headers(), peer).await else {
+            return AppError::Forbidden("this Tailscale login is not allowed").into_response();
+        };
+        req.extensions_mut().insert(admin);
+        return next.run(req).await;
+    }
+    // Signing in with a passkey: the page and its files show nothing of the owner's,
+    // so anyone may load them, and sign in or out; the rest of /api/ needs a fresh
+    // sign-in.
+    let path = req.uri().path();
+    if !path.starts_with("/api/") || path.starts_with("/api/signin/") || path == "/api/signout" {
+        return next.run(req).await;
+    }
+    match signin::signed_in(&st, req.headers()).await {
+        Ok(Some(passkey)) => {
+            req.extensions_mut()
+                .insert(Admin(format!("passkey {passkey}")));
+            next.run(req).await
+        }
+        Ok(None) => AppError::Unauthorized("sign_in_required").into_response(),
+        Err(e) => e.into_response(),
+    }
 }
 
 /// `Host` must be the admin site's own name, which stops DNS-rebinding tricks.
@@ -241,6 +273,8 @@ async fn end_all_sessions(
     headers: HeaderMap,
 ) -> Result<StatusCode, AppError> {
     sqlx::query("DELETE FROM session").execute(&st.db).await?;
+    st.admin_sessions.clear();
+    st.confirmations.clear();
     let detail = format!("everywhere (by {by})");
     db::audit(
         &st.db,

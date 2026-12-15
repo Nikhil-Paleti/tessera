@@ -1,7 +1,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use webauthn_rs::prelude::Url;
 
 #[derive(Parser)]
@@ -39,6 +39,12 @@ pub enum PasskeyAction {
     List,
     /// Remove the passkey with this id.
     Remove { id: i64 },
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnOff {
+    On,
+    Off,
 }
 
 #[derive(Args, Clone, Debug)]
@@ -110,6 +116,12 @@ pub struct Config {
     /// Unset: only this machine, and only in dev.
     #[arg(long, env = "TESSERA_ADMIN_LOGIN", global = true)]
     pub admin_login: Option<String>,
+
+    /// Who may open the admin site. `on`: only `TESSERA_ADMIN_LOGIN`'s own tailnet
+    /// devices. `off`: any device, after signing in with a passkey. Unset: `on` when
+    /// `TESSERA_ADMIN_LOGIN` is set (so an upgrade never opens the admin site), else `off`.
+    #[arg(long, env = "TESSERA_ADMIN_TAILSCALE", global = true)]
+    pub admin_tailscale: Option<OnOff>,
 
     /// File holding the secret that Caddy adds to every admin request as
     /// `X-Tessera-Admin-Key` (at least 32 characters), e.g. a systemd credential.
@@ -286,6 +298,16 @@ impl Config {
         self.dev
     }
 
+    /// Is the admin site for the owner's tailnet devices only (`true`), or for any
+    /// device after a passkey sign-in (`false`)? In dev, `true` means this machine.
+    pub fn admin_via_tailscale(&self) -> bool {
+        match self.admin_tailscale {
+            Some(OnOff::On) => true,
+            Some(OnOff::Off) => false,
+            None => self.dev || self.admin_login.is_some(),
+        }
+    }
+
     /// Refuse settings that would quietly weaken the admin site or the cookies.
     pub fn check(&self) -> anyhow::Result<()> {
         // Apps get it as X-Tessera-User; empty would let a client's own header through.
@@ -312,13 +334,23 @@ impl Config {
             self.origin.scheme() == "https" && self.admin_origin.scheme() == "https",
             "TESSERA_ORIGIN and TESSERA_ADMIN_ORIGIN must be https"
         );
-        anyhow::ensure!(self.admin_login.is_some(), "set TESSERA_ADMIN_LOGIN");
-        anyhow::ensure!(
-            self.admin_proxy_key
-                .as_ref()
-                .is_some_and(|k| k.expose().len() >= 32),
-            "set TESSERA_ADMIN_PROXY_KEY (or TESSERA_ADMIN_PROXY_KEY_FILE) to at least 32 random characters"
-        );
+        if self.admin_via_tailscale() {
+            anyhow::ensure!(
+                self.admin_login.is_some(),
+                "set TESSERA_ADMIN_LOGIN, or TESSERA_ADMIN_TAILSCALE=off to sign in to the admin \
+                 site with a passkey instead"
+            );
+            anyhow::ensure!(
+                self.admin_proxy_key
+                    .as_ref()
+                    .is_some_and(|k| k.expose().len() >= 32),
+                "set TESSERA_ADMIN_PROXY_KEY (or TESSERA_ADMIN_PROXY_KEY_FILE) to at least 32 random characters"
+            );
+            anyhow::ensure!(
+                self.tailscale.is_absolute(),
+                "TESSERA_TAILSCALE must be an absolute path"
+            );
+        }
         // Reachable from elsewhere, X-Forwarded-* could be forged straight at tessera.
         anyhow::ensure!(
             [self.listen, self.verify_listen, self.admin_listen]
@@ -372,10 +404,6 @@ impl Config {
                 || self.mcp_resources.is_empty(),
             "TESSERA_OAUTH_LOOPBACK=false with an empty TESSERA_OAUTH_REDIRECTS leaves no way for \
              an MCP client to connect; allow one, or leave TESSERA_MCP_RESOURCES empty"
-        );
-        anyhow::ensure!(
-            self.tailscale.is_absolute(),
-            "TESSERA_TAILSCALE must be an absolute path"
         );
         Ok(())
     }
@@ -468,6 +496,7 @@ impl Config {
             admin_listen: "127.0.0.1:7002".parse().unwrap(),
             admin_origin: "https://admin.example.com".parse().unwrap(),
             admin_login: Some("owner@example.com".into()),
+            admin_tailscale: None,
             admin_proxy_key_file: None,
             admin_proxy_key: Some(Secret::new("k".repeat(32))),
             oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
@@ -515,6 +544,26 @@ mod tests {
     #[test]
     fn test_settings_pass_the_check() {
         Config::for_tests().check().unwrap();
+    }
+
+    #[test]
+    fn admin_tailscale_defaults_to_on_when_a_login_is_set() {
+        let mut cfg = Config::for_tests();
+        assert!(cfg.admin_via_tailscale());
+        cfg.admin_tailscale = Some(OnOff::Off);
+        assert!(!cfg.admin_via_tailscale());
+        // Off needs neither the Tailscale login nor Caddy's admin key.
+        cfg.admin_login = None;
+        cfg.admin_proxy_key = None;
+        cfg.tailscale = "tailscale".into();
+        cfg.check().unwrap();
+        // A new install without a login signs in with a passkey.
+        cfg.admin_tailscale = None;
+        assert!(!cfg.admin_via_tailscale());
+        cfg.check().unwrap();
+        // On, it needs both, as before.
+        cfg.admin_tailscale = Some(OnOff::On);
+        assert!(cfg.check().is_err());
     }
 
     #[test]
