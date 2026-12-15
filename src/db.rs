@@ -155,6 +155,54 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[tokio::test]
+    async fn token_expiry_cap_migration() {
+        let dir = std::env::temp_dir().join(format!(
+            "tessera-db-{}-{}",
+            std::process::id(),
+            crate::crypto::random_token()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let db = super::open(&dir.join("t.db"), true).await.unwrap();
+        let t = crate::crypto::now();
+        let year = 365 * 24 * 3600;
+        for (name, expires) in [
+            ("never", None),
+            ("far", Some(t + 3 * year)),
+            ("soon", Some(t + 60)),
+        ] {
+            sqlx::query(
+                "INSERT INTO token (name, app, scope, secret_hash, created_at, expires_at)
+                 VALUES (?, 'app.example.com', 'read', ?, ?, ?)",
+            )
+            .bind(name)
+            .bind(name)
+            .bind(t)
+            .bind(expires)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        sqlx::raw_sql(include_str!("../migrations/0008_token_expiry_cap.sql"))
+            .execute(&db)
+            .await
+            .unwrap();
+        let rows: Vec<(String, Option<i64>)> =
+            sqlx::query_as("SELECT name, expires_at FROM token ORDER BY name")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        db.close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        for (name, expires) in rows {
+            let expires = expires.expect("every token expires");
+            match name.as_str() {
+                "soon" => assert_eq!(expires, t + 60),
+                _ => assert!((expires - (t + year)).abs() < 60, "{name}: {expires}"),
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn database_is_owner_only() {
         let dir = std::env::temp_dir().join(format!(
             "tessera-db-{}-{}",

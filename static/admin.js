@@ -203,7 +203,7 @@ async function createToken() {
     name: $("token-name").value,
     app: $("token-app").value,
     scope: tokenScope(),
-    expires_in_days: days ? Number(days) : null,
+    expires_in_days: Number(days),
   }));
   $("token-form").reset();
   toggle("token-prompt", "token-form", false);

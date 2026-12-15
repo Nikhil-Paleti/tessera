@@ -22,6 +22,9 @@ use crate::web::{SharedState, client_ip};
 const ACCESS_SECS: i64 = 3600;
 /// A connection unused for this long has to be approved again.
 const IDLE_SECS: i64 = 90 * 24 * 3600;
+/// However often it is used, an approval ends a year after it was given, and the
+/// agent has to ask again on the consent page.
+const MAX_GRANT_SECS: i64 = 365 * 24 * 3600;
 /// Two refreshes racing with the same token aren't theft: no revoking this soon after.
 const RACE_SECS: i64 = 30;
 const ACCESS_PREFIX: &str = "tsa_";
@@ -123,13 +126,16 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
 
     let (access, refresh) = (new_token(ACCESS_PREFIX), new_token(REFRESH_PREFIX));
     let t = now();
-    // A new approval replaces the client's old one for this server; idle ones go too.
+    // A new approval replaces the client's old one for this server; idle and
+    // year-old ones go too.
     sqlx::query(
-        "DELETE FROM oauth_grant WHERE (client_id = ? AND resource = ?) OR last_used_at <= ?",
+        "DELETE FROM oauth_grant
+         WHERE (client_id = ? AND resource = ?) OR last_used_at <= ? OR created_at <= ?",
     )
     .bind(&client_id)
     .bind(&resource)
     .bind(t - IDLE_SECS)
+    .bind(t - MAX_GRANT_SECS)
     .execute(&st.db)
     .await?;
     sqlx::query(
@@ -171,7 +177,7 @@ async fn from_refresh(
         "UPDATE oauth_grant
          SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, last_used_at = ?,
              prev_refresh_hash = refresh_hash
-         WHERE refresh_hash = ? AND client_id = ? AND last_used_at > ?
+         WHERE refresh_hash = ? AND client_id = ? AND last_used_at > ? AND created_at > ?
            AND (? IS NULL OR resource = ?)",
     )
     .bind(hash_token(&access))
@@ -181,6 +187,7 @@ async fn from_refresh(
     .bind(hash_token(old))
     .bind(&req.client_id)
     .bind(t - IDLE_SECS)
+    .bind(t - MAX_GRANT_SECS)
     .bind(&resource)
     .bind(&resource)
     .execute(db)

@@ -15,13 +15,17 @@ use crate::error::AppError;
 use crate::tokens;
 use crate::web::{SharedState, client_ip};
 
+/// The longest an agent token may last.
+pub const MAX_DAYS: u16 = 365;
+
 #[derive(Deserialize)]
 pub struct CreateRequest {
     name: String,
     app: String,
     scope: String,
-    /// Days until it stops working; `None` = never.
-    expires_in_days: Option<u16>,
+    /// Days until it stops working, 1 to [`MAX_DAYS`]. Every token expires: a leaked
+    /// one that never did would work until someone noticed.
+    expires_in_days: u16,
 }
 
 /// Create a token and return its secret. This is the only time it is shown.
@@ -49,10 +53,11 @@ pub async fn create(
     if !matches!(req.scope.as_str(), "read" | "read-write") {
         return Err(AppError::BadRequest("scope must be read or read-write"));
     }
+    if !(1..=MAX_DAYS).contains(&req.expires_in_days) {
+        return Err(AppError::BadRequest("expires_in_days must be 1 to 365"));
+    }
     let t = now();
-    let expires_at = req
-        .expires_in_days
-        .map(|days| t + i64::from(days) * 24 * 3600);
+    let expires_at = t + i64::from(req.expires_in_days) * 24 * 3600;
 
     let (secret, hash) = tokens::new_secret();
     sqlx::query(
