@@ -286,3 +286,9 @@ A token works for one app only (its host name), is `read` (GET/HEAD/OPTIONS) or
 ```
 cargo test
 ```
+
+## Licence
+
+[AGPL-3.0](LICENSE). You can run, change and share tessera freely. If you run a
+changed version that other people use over a network, the AGPL asks you to offer them
+your changed source.

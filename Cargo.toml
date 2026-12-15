@@ -3,6 +3,12 @@ name = "tessera"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.94"
+description = "Passkey-only sign-in for self-hosted apps behind Caddy forward_auth, with agent tokens and an MCP OAuth server"
+license = "AGPL-3.0-only"
+repository = "https://github.com/Nikhil-Paleti/tessera"
+readme = "README.md"
+keywords = ["passkey", "webauthn", "forward-auth", "caddy", "mcp"]
+categories = ["authentication", "web-programming::http-server"]
 publish = false
 
 [dependencies]
