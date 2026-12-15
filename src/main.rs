@@ -117,7 +117,7 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         }
     }
     let state = web::AppState::new(cfg.clone(), db)?;
-    if cfg.is_dev() {
+    if cfg.is_dev() && cfg.admin_via_tailscale() {
         tracing::warn!("dev mode: anything on this machine can use the admin site");
     }
     if cfg.cookie_domain.is_some() {
