@@ -2,9 +2,10 @@
 //! Single process, so memory is enough. Entries expire after 5 minutes.
 //!
 //! `start` needs no login, so the store must stay small without ever refusing the
-//! owner. Each client (an IP, or an IPv6 /64) keeps only its newest few entries, and
-//! when the whole store is full the oldest entry makes room. A flood from one place
-//! only pushes out its own entries.
+//! owner. Each client (an IP, or an IPv6 /64) keeps only its newest few entries, each
+//! IPv6 /48 (one site's allocation, 65,536 /64s) only its newest few dozen, and when
+//! the whole store is full the oldest entry makes room. A flood from one place only
+//! pushes out its own entries.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -16,10 +17,12 @@ use crate::crypto::random_token;
 const TTL: Duration = Duration::from_mins(5);
 const MAX_ENTRIES: usize = 4096;
 const PER_CLIENT: usize = 4;
+const PER_NETWORK: usize = 64;
 
 struct Entry<T> {
     created: Instant,
     client: String,
+    network: Option<String>,
     value: T,
 }
 
@@ -44,6 +47,13 @@ impl<T> Pending<T> {
         if mine >= PER_CLIENT {
             evict_oldest(&mut entries, |e| e.client == client);
         }
+        let network = network_of_client(client);
+        if let Some(net) = &network {
+            let ours = |e: &Entry<T>| e.network.as_ref() == Some(net);
+            if entries.values().filter(|e| ours(e)).count() >= PER_NETWORK {
+                evict_oldest(&mut entries, ours);
+            }
+        }
         if entries.len() >= MAX_ENTRIES {
             evict_oldest(&mut entries, |_| true);
         }
@@ -54,6 +64,7 @@ impl<T> Pending<T> {
             Entry {
                 created: now,
                 client,
+                network,
                 value,
             },
         );
@@ -91,6 +102,24 @@ pub fn client_key(ip: &str) -> String {
     }
 }
 
+/// The IPv6 /48 an address is in. One site usually gets a whole /48, so a single
+/// attacker can hold tens of thousands of /64s but few /48s. None for IPv4.
+pub fn network_key(ip: &str) -> Option<String> {
+    match ip.parse::<IpAddr>() {
+        Ok(IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            Some(format!("{:x}:{:x}:{:x}::/48", s[0], s[1], s[2]))
+        }
+        _ => None,
+    }
+}
+
+/// The /48 of a [`client_key`], which may carry a label in front ("enroll …").
+fn network_of_client(client: &str) -> Option<String> {
+    let key = client.rsplit(' ').next()?;
+    network_key(key.strip_suffix("/64")?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +144,19 @@ mod tests {
     }
 
     #[test]
+    fn one_ipv6_network_cannot_fill_the_store() {
+        let p = Pending::new();
+        let owner = p.insert(&client_key("2001:db8:aaaa::1"), 0);
+        for i in 0..MAX_ENTRIES {
+            // A new /64 every time, all in one /48.
+            let ip = format!("2001:db8:bbbb:{:x}::1", i);
+            p.insert(&format!("enroll {}", client_key(&ip)), i);
+        }
+        assert!(p.entries.lock().unwrap().len() <= PER_NETWORK + 1);
+        assert_eq!(p.take(&owner), Some(0));
+    }
+
+    #[test]
     fn store_stays_bounded() {
         let p = Pending::new();
         for i in 0..MAX_ENTRIES + 10 {
@@ -131,5 +173,15 @@ mod tests {
         );
         assert_ne!(client_key("2001:db8:1:2::1"), client_key("2001:db8:1:3::1"));
         assert_eq!(client_key("1.2.3.4"), "1.2.3.4");
+        assert_eq!(
+            network_key("2001:db8:1:2::1").as_deref(),
+            Some("2001:db8:1::/48")
+        );
+        assert_eq!(network_key("1.2.3.4"), None);
+        assert_eq!(
+            network_of_client(&format!("enroll {}", client_key("2001:db8:1:2::1"))),
+            network_key("2001:db8:1:9::5")
+        );
+        assert_eq!(network_of_client("1.2.3.4"), None);
     }
 }

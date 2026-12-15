@@ -3,9 +3,11 @@
 //! write, a passkey check or an audit row per request, for free.
 //!
 //! Fixed one-minute windows, kept in memory. Clients are grouped as in
-//! [`crate::pending::client_key`], so one IPv6 /64 is one client. The map is bounded:
-//! when full, finished windows are dropped, and if it is still full the request is
-//! counted against one shared overflow client instead of growing the map.
+//! [`crate::pending::client_key`], so one IPv6 /64 is one client, and each IPv6 /48
+//! also has a limit of its own, so one site's many /64s can't add up to a flood.
+//! The map is bounded: when full, finished windows are dropped, and if it is still
+//! full the window that started first makes room. No client is ever counted against
+//! anyone else's limit, so a flood from many addresses can't lock the owner out.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -17,14 +19,15 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use crate::pending::client_key;
+use crate::pending::{client_key, network_key};
 use crate::web::{SharedState, client_ip};
 
 const WINDOW: Duration = Duration::from_secs(60);
 /// Requests per client per minute. A sign-in takes 2, an OAuth connection about 4.
 pub const PER_MINUTE: u32 = 30;
+/// Requests per IPv6 /48 per minute, across all its /64s.
+const NETWORK_TIMES: u32 = 8;
 const MAX_CLIENTS: usize = 10_000;
-const OVERFLOW: &str = "overflow";
 
 pub struct RateLimit {
     clients: Mutex<HashMap<String, (Instant, u32)>>,
@@ -39,29 +42,42 @@ impl RateLimit {
         }
     }
 
-    /// Count one request from `client`. False if it is over the limit.
-    pub fn allow(&self, client: &str) -> bool {
-        self.allow_at(client, Instant::now())
+    /// Count one request from `client`, and from its IPv6 `network` if it has one.
+    /// False if either is over its limit.
+    pub fn allow(&self, client: &str, network: Option<&str>) -> bool {
+        self.allow_at(client, network, Instant::now())
     }
 
-    fn allow_at(&self, client: &str, now: Instant) -> bool {
+    fn allow_at(&self, client: &str, network: Option<&str>, now: Instant) -> bool {
         let mut clients = self.clients.lock().expect("rate limit lock poisoned");
-        if clients.len() >= MAX_CLIENTS && !clients.contains_key(client) {
-            clients.retain(|_, (start, _)| now.duration_since(*start) < WINDOW);
-        }
-        let key = if clients.len() >= MAX_CLIENTS && !clients.contains_key(client) {
-            OVERFLOW
-        } else {
-            client
-        };
-        let (start, count) = clients.entry(key.to_owned()).or_insert((now, 0));
-        if now.duration_since(*start) >= WINDOW {
-            *start = now;
-            *count = 0;
-        }
-        *count += 1;
-        *count <= self.per_minute
+        let client_ok = count(&mut clients, client, now) <= self.per_minute;
+        let network_ok = network
+            .is_none_or(|net| count(&mut clients, net, now) <= self.per_minute * NETWORK_TIMES);
+        client_ok && network_ok
     }
+}
+
+/// Add one request to `key`'s window and return the count so far.
+fn count(clients: &mut HashMap<String, (Instant, u32)>, key: &str, now: Instant) -> u32 {
+    if clients.len() >= MAX_CLIENTS && !clients.contains_key(key) {
+        clients.retain(|_, (start, _)| now.duration_since(*start) < WINDOW);
+        if clients.len() >= MAX_CLIENTS {
+            let first = clients
+                .iter()
+                .min_by_key(|(_, (start, _))| *start)
+                .map(|(k, _)| k.clone());
+            if let Some(first) = first {
+                clients.remove(&first);
+            }
+        }
+    }
+    let (start, count) = clients.entry(key.to_owned()).or_insert((now, 0));
+    if now.duration_since(*start) >= WINDOW {
+        *start = now;
+        *count = 0;
+    }
+    *count += 1;
+    *count
 }
 
 /// Middleware: 429 with `Retry-After` once a client is over the limit.
@@ -71,8 +87,9 @@ pub async fn limit(
     req: Request,
     next: Next,
 ) -> Response {
-    let client = client_key(&client_ip(&st.cfg, req.headers(), peer));
-    if st.limits.allow(&client) {
+    let ip = client_ip(&st.cfg, req.headers(), peer);
+    let client = client_key(&ip);
+    if st.limits.allow(&client, network_key(&ip).as_deref()) {
         return next.run(req).await;
     }
     tracing::warn!("rate limit: {client} is over {PER_MINUTE} requests a minute");
@@ -94,10 +111,38 @@ mod tests {
     fn limit_resets_each_minute() {
         let rl = RateLimit::new(3);
         let t = Instant::now();
-        assert!((0..3).all(|_| rl.allow_at("a", t)));
-        assert!(!rl.allow_at("a", t));
-        assert!(rl.allow_at("b", t), "other clients are not affected");
-        assert!(rl.allow_at("a", t + WINDOW));
+        assert!((0..3).all(|_| rl.allow_at("a", None, t)));
+        assert!(!rl.allow_at("a", None, t));
+        assert!(rl.allow_at("b", None, t), "other clients are not affected");
+        assert!(rl.allow_at("a", None, t + WINDOW));
+    }
+
+    #[test]
+    fn many_64s_in_one_48_share_a_limit() {
+        let rl = RateLimit::new(3);
+        let t = Instant::now();
+        let allowed = (0..100)
+            .filter(|i| {
+                rl.allow_at(
+                    &format!("2001:db8:1:{i:x}::/64"),
+                    Some("2001:db8:1::/48"),
+                    t,
+                )
+            })
+            .count();
+        assert_eq!(allowed, 3 * NETWORK_TIMES as usize);
+        assert!(rl.allow_at("2001:db8:2::/64", Some("2001:db8:2::/48"), t));
+    }
+
+    #[test]
+    fn a_full_map_never_locks_out_a_newcomer() {
+        let rl = RateLimit::new(1);
+        let t = Instant::now();
+        for i in 0..MAX_CLIENTS + 100 {
+            rl.allow_at(&i.to_string(), None, t);
+        }
+        assert!(rl.allow_at("owner", None, t));
+        assert!(rl.clients.lock().unwrap().len() <= MAX_CLIENTS);
     }
 
     #[test]
@@ -105,10 +150,10 @@ mod tests {
         let rl = RateLimit::new(1);
         let t = Instant::now();
         for i in 0..MAX_CLIENTS + 50 {
-            rl.allow_at(&i.to_string(), t);
+            rl.allow_at(&i.to_string(), None, t);
         }
-        assert!(rl.clients.lock().unwrap().len() <= MAX_CLIENTS + 1);
+        assert!(rl.clients.lock().unwrap().len() <= MAX_CLIENTS);
         // After a minute the old windows make room again.
-        assert!(rl.allow_at("late", t + WINDOW));
+        assert!(rl.allow_at("late", None, t + WINDOW));
     }
 }
