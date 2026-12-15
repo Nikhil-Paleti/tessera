@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use webauthn_rs::prelude::Url;
 
+use crate::config::Config;
 use crate::crypto::b64url;
 use crate::testing::{Reply, TestApp, add_passkey, get, post_form, post_json, send, sign_in};
 
@@ -192,6 +193,10 @@ async fn consent_needs_a_session_and_escapes_the_client_name() {
     assert_eq!(page.status, StatusCode::OK);
     let html = String::from_utf8(page.body).unwrap();
     assert!(html.contains("Claude &lt;b&gt;Code&lt;/b&gt;"));
+    assert!(html.contains("An app calling itself"));
+    assert!(html.contains("tessera can't check it"));
+    assert!(html.contains("an app on the computer you're using"));
+    assert!(html.contains(&format!("<code>{REDIRECT}</code>")));
     assert!(!html.contains("<b>Code</b>"));
 }
 
@@ -543,4 +548,38 @@ async fn metadata_lists_the_scopes() {
         json!(["read", "write"])
     );
     assert_eq!(resource.json()["resource"], "https://mcp.example.com/mcp");
+}
+
+#[tokio::test]
+async fn loopback_clients_can_be_turned_off() {
+    let app = TestApp::new().await;
+    let client_id = register(&app, &[REDIRECT]).await.json()["client_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // The same database, now with loopback turned off.
+    let mut cfg = Config::for_tests();
+    cfg.oauth_loopback = false;
+    let strict = TestApp::with_db(cfg, app.db().clone()).await;
+    assert_eq!(
+        register(&strict, &[REDIRECT]).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        register(&strict, &["https://claude.ai/api/mcp/auth_callback"])
+            .await
+            .status,
+        StatusCode::CREATED
+    );
+
+    // A loopback client registered before is refused too, before any redirect.
+    let challenge = challenge();
+    let fields = authorize_fields(&client_id, &challenge);
+    let mut url = Url::parse("https://auth.example.com/oauth/authorize").unwrap();
+    url.query_pairs_mut().extend_pairs(&fields);
+    let path = format!("{}?{}", url.path(), url.query().unwrap());
+    let res = send(&strict.login, get(&path, &[])).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert!(res.header("location").is_none());
 }

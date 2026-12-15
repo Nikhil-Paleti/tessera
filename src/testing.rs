@@ -56,6 +56,20 @@ impl TestApp {
         }
     }
 
+    /// A second tessera on `db`, another app's database, e.g. to change a setting
+    /// and see what happens to what is already stored. Leaves the database's files to
+    /// the app that made them.
+    pub async fn with_db(mut cfg: Config, db: SqlitePool) -> Self {
+        cfg.tailscale = fake_tailscale().to_owned();
+        let state = AppState::new(cfg, db).unwrap();
+        Self {
+            login: crate::web::router(state.clone()),
+            admin: crate::admin::router(state.clone()),
+            state,
+            dir: PathBuf::new(),
+        }
+    }
+
     pub fn db(&self) -> &SqlitePool {
         &self.state.db
     }
@@ -63,6 +77,9 @@ impl TestApp {
 
 impl Drop for TestApp {
     fn drop(&mut self) {
+        if self.dir.as_os_str().is_empty() {
+            return;
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }

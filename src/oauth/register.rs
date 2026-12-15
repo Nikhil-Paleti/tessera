@@ -173,11 +173,15 @@ pub fn valid_redirect(cfg: &Config, uri: &str) -> bool {
     let Ok(url) = Url::parse(uri) else {
         return false;
     };
-    let loopback = url.scheme() == "http"
-        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     uri.len() <= 512
         && url.fragment().is_none()
-        && (loopback || cfg.oauth_redirects.iter().any(|allowed| allowed == uri))
+        && ((cfg.oauth_loopback && is_loopback(&url))
+            || cfg.oauth_redirects.iter().any(|allowed| allowed == uri))
+}
+
+/// `http://` to this computer: `localhost`, `127.0.0.1` or `[::1]`, any port.
+pub fn is_loopback(url: &Url) -> bool {
+    url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
 /// Does `used` match the registered redirect? Exactly, except that a loopback
@@ -189,10 +193,7 @@ pub fn redirect_matches(registered: &str, used: &str) -> bool {
     let (Ok(mut reg), Ok(mut used)) = (Url::parse(registered), Url::parse(used)) else {
         return false;
     };
-    let loopback = |u: &Url| {
-        u.scheme() == "http" && matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
-    };
-    if !loopback(&reg) || !loopback(&used) {
+    if !is_loopback(&reg) || !is_loopback(&used) {
         return false;
     }
     let _ = reg.set_port(None);

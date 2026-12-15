@@ -13,7 +13,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use webauthn_rs::prelude::Url;
 
-use super::register::{redirect_matches, valid_redirect};
+use super::register::{is_loopback, redirect_matches, valid_redirect};
 use super::{default_resource, granted_scope, issuer, resource_origin};
 use crate::config::Config;
 use crate::crypto::{hash_token, now, random_token};
@@ -85,9 +85,14 @@ pub async fn page(
         &[
             ("client", &escape_html(&checked.client_name)),
             ("resource", &escape_html(&checked.resource)),
+            ("redirect", &escape_html(checked.redirect.as_str())),
             (
-                "redirect_host",
-                &escape_html(checked.redirect.host_str().unwrap_or("")),
+                "where",
+                if is_loopback(&checked.redirect) {
+                    "an app on the computer you're using"
+                } else {
+                    "this address"
+                },
             ),
             (
                 "access",

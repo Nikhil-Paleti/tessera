@@ -117,8 +117,9 @@ pub struct Config {
     )]
     pub trusted_proxies: Vec<IpNet>,
 
-    /// The only `https` redirect URIs OAuth clients may register (loopback is always
-    /// allowed, which covers Claude Code, Codex and Cursor). Others could pose as a
+    /// The only `https` redirect URIs OAuth clients may register (loopback is also
+    /// allowed unless `TESSERA_OAUTH_LOOPBACK=false`; it covers Claude Code, Codex and
+    /// Cursor). Others could pose as a
     /// known agent on the consent page and collect codes. The default is Claude's web
     /// callbacks and Google Antigravity's (app and Remote Agents); set it to your own
     /// list, or to an empty string for loopback clients only.
@@ -130,6 +131,18 @@ pub struct Config {
         global = true
     )]
     pub oauth_redirects: Vec<String>,
+
+    /// Let OAuth clients redirect to this computer (`http://127.0.0.1:<any port>`,
+    /// `localhost`, `[::1]`), as local agents like Claude Code, Codex and Cursor do.
+    /// Turn off (`false`) if only web agents (claude.ai, Antigravity) connect.
+    #[arg(
+        long,
+        env = "TESSERA_OAUTH_LOOPBACK",
+        default_value_t = true,
+        action = clap::ArgAction::Set,
+        global = true
+    )]
+    pub oauth_loopback: bool,
 
     /// MCP servers that OAuth clients may get tokens for, as origins, e.g.
     /// `https://mcp.example.com`. Other apps never accept OAuth tokens.
@@ -322,6 +335,13 @@ impl Config {
             );
         }
         anyhow::ensure!(
+            self.oauth_loopback
+                || !self.oauth_redirects.is_empty()
+                || self.mcp_resources.is_empty(),
+            "TESSERA_OAUTH_LOOPBACK=false with an empty TESSERA_OAUTH_REDIRECTS leaves no way for \
+             an MCP client to connect; allow one, or leave TESSERA_MCP_RESOURCES empty"
+        );
+        anyhow::ensure!(
             self.tailscale.is_absolute(),
             "TESSERA_TAILSCALE must be an absolute path"
         );
@@ -416,6 +436,7 @@ impl Config {
             admin_proxy_key_file: None,
             admin_proxy_key: Some(Secret::new("k".repeat(32))),
             oauth_redirects: vec!["https://claude.ai/api/mcp/auth_callback".into()],
+            oauth_loopback: true,
             trusted_proxies: vec!["127.0.0.0/8".parse().unwrap(), "::1".parse().unwrap()],
             mcp_resources: vec!["https://mcp.example.com".parse().unwrap()],
             tailscale: "/usr/bin/tailscale".into(),
@@ -476,6 +497,16 @@ mod tests {
         }));
         assert!(refused(|c| {
             c.oauth_redirects = vec!["http://a.example/cb".into()];
+        }));
+        assert!(refused(|c| {
+            c.oauth_loopback = false;
+            c.oauth_redirects.clear();
+        }));
+        // Without MCP servers, OAuth is unused and nothing needs to connect.
+        assert!(!refused(|c| {
+            c.oauth_loopback = false;
+            c.oauth_redirects.clear();
+            c.mcp_resources.clear();
         }));
     }
 

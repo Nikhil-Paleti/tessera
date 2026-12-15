@@ -13,13 +13,14 @@
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>tessera</div>
     <div class="card">
       <h1>Allow access?</h1>
-      <p class="muted"><strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you. It will be able to {{access}} what you can there.</p>
+      <p class="muted">An app calling itself <strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you. It will be able to {{access}} what you can there.</p>
       <form method="post" action="/oauth/authorize">
         {{fields}}
         <button type="submit" name="decision" value="allow">Allow</button>
         <button class="secondary" type="submit" name="decision" value="deny">Deny</button>
       </form>
-      <p class="note">You'll be sent back to <strong>{{redirect_host}}</strong>.</p>
+      <p class="note">Any app can pick that name: tessera can't check it. Allow only if you just started connecting this app yourself.</p>
+      <p class="note">If you allow, the answer goes to {{where}}: <code>{{redirect}}</code></p>
     </div>
   </main>
 </body>
