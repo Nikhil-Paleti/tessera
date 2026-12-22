@@ -25,6 +25,9 @@
   follows the system's light or dark setting, and shows the logo on an app tile. The
   pages work the same; only the look changed. mica's files are a pinned copy under
   `static/mica`, served from `/static/mica/0.23.7/`.
+- The sign-in, home, consent, passkey setup and sign-out pages have mica's Material 3
+  layout and buttons, and the logo is mica's blue. On the consent page, the warnings
+  about who is asking now come before the Allow and Deny buttons.
 - Browsers keep mica's fonts and tokens instead of downloading them on every page. Their
   address holds mica's version, so an upgrade still brings the new ones.
 - `--dev` now runs on `.localhost` names: the login site at

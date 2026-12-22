@@ -14,17 +14,15 @@
 <body class="solo">
   <main>
     <div class="brand"><span class="app-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><rect x="2" y="2" width="13" height="13" rx="3"/><rect x="17" y="2" width="13" height="13" rx="3" opacity=".7"/><rect x="2" y="17" width="13" height="13" rx="3" opacity=".7"/><rect x="17" y="17" width="13" height="13" rx="3" opacity=".45"/></svg></span>tessera</div>
-    <div class="card">
-      <h1>Allow access?</h1>
-      <p class="muted">An app calling itself <strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you. It will be able to {{access}} what you can there.</p>
-      <form method="post" action="/oauth/authorize">
-        {{fields}}
-        <button type="submit" name="decision" value="allow">Allow</button>
-        <button class="secondary" type="submit" name="decision" value="deny">Deny</button>
-      </form>
-      <p class="note">Any app can pick that name: tessera can't check it. Allow only if you just started connecting this app yourself.</p>
-      <p class="note">If you allow, the answer goes to {{where}}: <code>{{redirect}}</code></p>
-    </div>
+    <h1>Allow access?</h1>
+    <p class="muted">An app calling itself <strong>{{client}}</strong> wants to use <strong>{{resource}}</strong> as you. It will be able to {{access}} what you can there.</p>
+    <p class="note">Any app can pick that name: tessera can't check it. Allow only if you just started connecting this app yourself.</p>
+    <p class="note">If you allow, the answer goes to {{where}}: <code>{{redirect}}</code></p>
+    <form class="actions" method="post" action="/oauth/authorize">
+      {{fields}}
+      <button class="btn secondary" type="submit" name="decision" value="deny">Deny</button>
+      <button class="btn" type="submit" name="decision" value="allow">Allow</button>
+    </form>
   </main>
 </body>
 </html>

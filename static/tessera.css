@@ -1,15 +1,7 @@
 /* tessera's own styles, on mica's tokens (static/mica/tokens.css, loaded first).
-   Shared by every page: type, buttons, fields, the brand tile, the status line.
-   Pages with one card in the middle add class="solo" to <body>. Light and dark follow
-   the system, through mica's light-dark() colours. */
-
-:root {
-  /* tessera's app accent, for its mark: mica's blue label hue. */
-  --mica-app-accent: var(--mica-label-blue);
-  --mica-app-accent-soft: var(--mica-label-blue-soft);
-  --mica-app-accent-text: var(--mica-label-blue-text);
-  --mica-on-app-accent: var(--mica-on-label-blue);
-}
+   Shared by every page: type, buttons, the brand tile, the status line. The buttons are
+   mica's Button in plain CSS. Pages with one thing to do add class="solo" to <body>.
+   Light and dark follow the system, through mica's light-dark() colours. */
 
 *,
 *::before,
@@ -22,90 +14,92 @@ body {
   background: var(--mica-surface);
   color: var(--mica-on-surface);
   font: var(--mica-type-body-medium);
+  letter-spacing: var(--mica-tracking-body-medium);
   -webkit-font-smoothing: antialiased;
 }
 ::selection { background: var(--mica-selection); color: var(--mica-on-selection); }
 
 h1, h2, p { margin: 0; text-wrap: pretty; }
 h1, h2 { text-wrap: balance; }
-h1 { font: var(--mica-type-headline-medium); letter-spacing: var(--mica-tracking-tighter); }
-h2 { font: var(--mica-type-title-medium); }
-strong { font-weight: var(--mica-weight-semibold); color: var(--mica-on-surface); }
-a { color: var(--mica-on-surface); text-underline-offset: 3px; }
-code { font: var(--mica-type-code); font-family: var(--mica-font-mono); }
+h1 { font: var(--mica-type-headline-medium); }
+h2 { font: var(--mica-type-title-medium); letter-spacing: var(--mica-tracking-title-medium); }
+strong { font-weight: var(--mica-weight-medium); color: var(--mica-on-surface); }
+code { font: var(--mica-type-code); letter-spacing: 0; overflow-wrap: anywhere; }
 .muted { color: var(--mica-on-surface-variant); }
 
 /* The brand: tessera's mark on mica's AppMark tile, then the name. */
-.brand { display: flex; align-items: center; gap: var(--mica-space-3); font: var(--mica-type-title-medium); }
+.brand { display: flex; align-items: center; gap: var(--mica-space-3); font: var(--mica-type-title-large); }
 .app-mark {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: var(--mica-tile-sm);
-  height: var(--mica-tile-sm);
-  border-radius: calc(var(--mica-tile-sm) * 0.28);
-  background: var(--mica-app-accent);
-  color: var(--mica-on-app-accent);
+  width: var(--mica-tile-md);
+  height: var(--mica-tile-md);
+  border-radius: calc(var(--mica-tile-md) * 0.28);
+  background: var(--mica-primary);
+  color: var(--mica-on-primary);
 }
 .app-mark svg { width: 62%; height: 62%; }
 
-/* Buttons: one primary per view; secondary for the rest. */
-button { font: var(--mica-type-label-large); color: inherit; cursor: pointer; }
-.btn, .solo button {
+/* Buttons: filled for the one main action, .secondary tonal, .ghost text, .danger. */
+.btn {
+  --container: var(--mica-primary);
+  --label: var(--mica-on-primary);
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
+  gap: var(--mica-space-2);
   height: var(--mica-control-md);
-  padding: 0 var(--mica-space-4);
-  border: var(--mica-line-width) solid transparent;
-  border-radius: var(--mica-shape-small);
-  background: var(--mica-primary);
-  color: var(--mica-on-primary);
-  box-shadow: var(--mica-shadow-mini);
-  white-space: nowrap;
-  transition: background var(--mica-duration-short2) var(--mica-easing-standard);
-}
-.btn:hover, .solo button:hover { background: var(--mica-accent-hover); }
-.btn.secondary, .solo button.secondary {
-  background: var(--mica-surface-container-low);
-  color: var(--mica-on-surface);
-  border-color: var(--mica-outline);
-}
-.btn.secondary:hover, .solo button.secondary:hover { background: var(--mica-hover); border-color: var(--mica-on-surface); }
-.btn.danger { background: var(--mica-surface-container-low); color: var(--mica-error); border-color: var(--mica-outline); }
-.btn.danger:hover { background: var(--mica-error-container); }
-.ghost {
-  height: var(--mica-control-sm);
-  padding: 0 var(--mica-space-3);
+  padding: 0 var(--mica-space-6);
   border: 0;
-  border-radius: var(--mica-shape-small);
-  background: none;
-  color: var(--mica-on-surface-variant);
+  border-radius: var(--mica-shape-full);
+  background: var(--container);
+  color: var(--label);
+  font: var(--mica-type-label-large);
+  letter-spacing: var(--mica-tracking-label-large);
+  text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--mica-duration-short2) var(--mica-easing-standard);
 }
-.ghost:hover { background: var(--mica-hover); color: var(--mica-on-surface); }
-button:disabled { opacity: var(--mica-disabled-opacity); cursor: progress; }
+.btn.secondary { --container: var(--mica-secondary-container); --label: var(--mica-on-secondary-container); }
+.btn.ghost { --container: transparent; --label: var(--mica-primary); padding: 0 var(--mica-space-3); }
+.btn.danger { --container: var(--mica-error); --label: var(--mica-on-error); }
+.btn:has(> svg) { padding-left: var(--mica-space-4); }
+.btn > svg { width: var(--mica-icon-button); height: var(--mica-icon-button); fill: currentColor; }
+.btn:hover { background: color-mix(in srgb, var(--label) var(--mica-state-hover), var(--container)); }
+.btn:active { background: color-mix(in srgb, var(--label) var(--mica-state-pressed), var(--container)); }
+.btn:disabled {
+  background: color-mix(in srgb, var(--mica-on-surface) 12%, transparent);
+  color: color-mix(in srgb, var(--mica-on-surface) 38%, transparent);
+  cursor: progress;
+}
 :focus-visible { outline: var(--mica-focus-outline); outline-offset: var(--mica-focus-offset); }
+@media (pointer: coarse) { .btn { position: relative; } .btn::after { content: ""; position: absolute; inset: -4px 0; } }
 
-#status { font: var(--mica-type-body-medium); color: var(--mica-on-surface-variant); }
+#status { color: var(--mica-on-surface-variant); }
 #status.error { color: var(--mica-error); }
 #status:empty { display: none; }
 
-/* One card in the middle of the page: sign-in, setup, consent, sign-out. */
-.solo { min-height: 100vh; display: grid; place-items: center; padding: var(--mica-space-6) var(--mica-space-4); }
-.solo main { width: min(400px, 100%); }
-.solo .brand { justify-content: center; margin-bottom: var(--mica-space-6); }
-.solo .card {
-  display: grid;
-  gap: var(--mica-space-2);
-  padding: var(--mica-space-8) var(--mica-space-6) var(--mica-space-6);
-  background: var(--mica-surface-container-low);
-  border: var(--mica-line-width) solid var(--mica-outline-variant);
-  border-radius: var(--mica-shape-large);
-  box-shadow: var(--mica-elevation-1);
+/* One thing to do: sign-in, setup, consent, sign-out. An outlined card on a wide
+   screen; the page itself on a phone, with full-width buttons. */
+.solo main { display: grid; gap: var(--mica-space-4); padding: var(--mica-space-6); }
+.solo .brand { margin-bottom: var(--mica-space-2); }
+.solo h1 { font: var(--mica-type-headline-large); }
+.solo h1 + p { font: var(--mica-type-body-large); letter-spacing: var(--mica-tracking-body-large); }
+.solo .actions { display: flex; flex-direction: column-reverse; gap: var(--mica-space-2); margin-top: var(--mica-space-4); }
+.solo .actions .btn { height: var(--mica-control-lg); }
+.solo .note { color: var(--mica-on-surface-variant); }
+.solo .note code { color: var(--mica-on-surface); }
+@media (min-width: 640px) {
+  .solo { display: grid; place-items: center; min-height: 100vh; padding: var(--mica-space-8); }
+  .solo main {
+    width: 448px;
+    padding: var(--mica-space-10);
+    border: var(--mica-line-width) solid var(--mica-outline-variant);
+    border-radius: var(--mica-shape-extra-large);
+  }
+  .solo .actions { flex-direction: row; justify-content: flex-end; }
+  .solo .actions .btn { height: var(--mica-control-md); }
 }
-.solo h1 { font: var(--mica-type-display-small); letter-spacing: var(--mica-tracking-tighter); }
-.solo form { display: grid; gap: var(--mica-space-2); margin-top: var(--mica-space-4); }
-.solo #status { margin-top: var(--mica-space-2); }
-.solo .note { margin-top: var(--mica-space-2); font: var(--mica-type-body-medium); color: var(--mica-on-surface-variant); }
-.solo .note code { word-break: break-all; }

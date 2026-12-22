@@ -15,14 +15,15 @@
 <body class="solo">
   <main>
     <div class="brand"><span class="app-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><rect x="2" y="2" width="13" height="13" rx="3"/><rect x="17" y="2" width="13" height="13" rx="3" opacity=".7"/><rect x="2" y="17" width="13" height="13" rx="3" opacity=".7"/><rect x="17" y="17" width="13" height="13" rx="3" opacity=".45"/></svg></span>tessera</div>
-    <div class="card">
-      <h1>Add a passkey</h1>
-      <p class="muted">This one-time link adds a passkey on this device. It stops working once you start.</p>
-      <form>
-        <button id="enroll" type="submit">Create passkey</button>
-      </form>
-      <p id="status" role="status"></p>
-      <p class="note" id="done" hidden>Passkey added. <a href="/login">Sign in</a></p>
+    <h1>Add a passkey</h1>
+    <p class="muted">This one-time link adds a passkey on this device. It stops working once you start.</p>
+    <p id="status" role="status"></p>
+    <form class="actions">
+      <button class="btn" id="enroll" type="submit"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M120-160v-112q0-34 17.5-62.5T184-378q62-31 126-46.5T440-440q20 0 40 1.5t40 4.5q-4 58 21 109.5t73 84.5v80H120ZM760-40l-60-60v-186q-44-13-72-49.5T600-420q0-58 41-99t99-41q58 0 99 41t41 99q0 45-25.5 80T790-290l50 50-60 60 60 60-80 80ZM440-480q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 66-47 113t-113 47Zm300 80q17 0 28.5-11.5T780-440q0-17-11.5-28.5T740-480q-17 0-28.5 11.5T700-440q0 17 11.5 28.5T740-400Z"/></svg>Create passkey</button>
+    </form>
+    <div id="done" hidden>
+      <p>Passkey added.</p>
+      <div class="actions"><a class="btn" href="/login">Sign in</a></div>
     </div>
   </main>
 </body>

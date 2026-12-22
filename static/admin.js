@@ -82,7 +82,7 @@ async function send(method, url) {
 
 // A quiet button that asks first, runs `action`, then reloads.
 function quiet(label, question, action) {
-  const button = el("button", "ghost", label);
+  const button = el("button", "btn ghost", label);
   button.type = "button";
   button.addEventListener("click", () => confirmThen(question, action));
   return button;

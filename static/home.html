@@ -14,13 +14,11 @@
 <body class="solo">
   <main>
     <div class="brand"><span class="app-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><rect x="2" y="2" width="13" height="13" rx="3"/><rect x="17" y="2" width="13" height="13" rx="3" opacity=".7"/><rect x="2" y="17" width="13" height="13" rx="3" opacity=".7"/><rect x="17" y="17" width="13" height="13" rx="3" opacity=".45"/></svg></span>tessera</div>
-    <div class="card">
-      <h1>You're signed in</h1>
-      <p class="muted">With <strong>{{passkey}}</strong>.</p>
-      <form method="post" action="/logout">
-        <button class="secondary" type="submit">Sign out</button>
-      </form>
-    </div>
+    <h1>You're signed in</h1>
+    <p class="muted">With <strong>{{passkey}}</strong>.</p>
+    <form class="actions" method="post" action="/logout">
+      <button class="btn secondary" type="submit">Sign out</button>
+    </form>
   </main>
 </body>
 </html>
