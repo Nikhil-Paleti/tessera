@@ -1,5 +1,5 @@
-/* Admin site layout, on mica's tokens and tessera.css. Rows are mica's ListRow in plain
-   CSS. */
+/* Admin site layout, on mica's tokens and tessera.css. Rows, fields
+   and segments are mica's ListRow, TextField and SegmentedControl in plain CSS. */
 
 .wrap { max-width: 1040px; margin: 0 auto; padding: 0 var(--mica-space-6); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: var(--mica-space-4); height: var(--mica-header-height); }
@@ -29,35 +29,56 @@ main > #status { margin: calc(-1 * var(--mica-space-4)) 0 var(--mica-space-6); }
 .s { color: var(--mica-on-surface-variant); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .empty { padding: var(--mica-space-6) var(--mica-space-4); color: var(--mica-on-surface-variant); }
 
-/* Fields */
+/* Fields: outlined, 56 high, the label above */
+.field { display: grid; gap: var(--mica-space-2); justify-items: start; }
+.field > .l { font: var(--mica-type-label-large); letter-spacing: var(--mica-tracking-label-large); color: var(--mica-on-surface-variant); }
 input {
   width: 100%;
-  max-width: 360px;
-  height: var(--mica-control-md);
-  padding: 0 var(--mica-space-3);
+  height: var(--mica-field-height);
+  padding: 0 var(--mica-space-4);
   border: var(--mica-line-width) solid var(--mica-outline);
-  border-radius: var(--mica-shape-small);
-  background: var(--mica-surface);
-  color: var(--mica-on-surface);
-  font: var(--mica-type-body-medium);
+  border-radius: var(--mica-shape-extra-small);
+  background: transparent;
+  color: inherit;
+  font: var(--mica-type-body-large);
+  letter-spacing: var(--mica-tracking-body-large);
 }
 input:hover { border-color: var(--mica-on-surface); }
-input:focus-visible { outline: none; border-color: var(--mica-on-surface); box-shadow: var(--mica-focus-field); }
-input::placeholder { color: var(--mica-on-surface-variant); }
-@media (pointer: coarse) { input { font-size: var(--mica-font-size-touch); } }
-.row > input { max-width: none; flex: 1; }
-.field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: var(--mica-space-4); padding: var(--mica-space-3) var(--mica-space-5); }
-.field > .l { font: var(--mica-type-label-large); color: var(--mica-on-surface-variant); }
+input:focus-visible { outline: none; border-color: var(--mica-primary); box-shadow: var(--mica-focus-field); }
+input::placeholder { color: var(--mica-on-surface-variant); opacity: 1; }
+.form { display: grid; gap: var(--mica-space-5); padding: var(--mica-space-4); }
+.foot { display: flex; justify-content: flex-end; gap: var(--mica-space-2); }
 
-/* Segmented control */
-.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: var(--mica-shape-medium); background: var(--mica-surface-container-high); box-shadow: var(--mica-shadow-mini-inset); justify-self: start; }
-.seg button { height: calc(var(--mica-control-sm) - 4px); padding: 0 var(--mica-space-3); border: 0; border-radius: var(--mica-shape-small); background: none; color: var(--mica-on-surface-variant); }
-.seg button[aria-pressed="true"] { background: var(--mica-surface-container-low); color: var(--mica-on-surface); box-shadow: var(--mica-shadow-mini); }
-.field + .field, .foot { border-top: var(--mica-line-width) solid var(--mica-outline-variant); }
-.foot { display: flex; justify-content: flex-end; gap: var(--mica-space-2); padding: var(--mica-space-3) var(--mica-space-5); }
+/* Segmented button */
+.seg { display: inline-flex; max-width: 100%; border: var(--mica-line-width) solid var(--mica-outline); border-radius: var(--mica-shape-full); overflow: hidden; }
+.seg button {
+  --container: transparent;
+  --label: var(--mica-on-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mica-space-2);
+  height: calc(var(--mica-control-md) - 2px);
+  padding: 0 var(--mica-space-4);
+  border: 0;
+  background: var(--container);
+  color: var(--label);
+  font: var(--mica-type-label-large);
+  letter-spacing: var(--mica-tracking-label-large);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg button + button { border-left: var(--mica-line-width) solid var(--mica-outline); }
+.seg svg { display: none; width: var(--mica-icon-button); height: var(--mica-icon-button); fill: currentColor; }
+.seg button[aria-pressed="true"] { --container: var(--mica-secondary-container); --label: var(--mica-on-secondary-container); }
+.seg button[aria-pressed="true"] svg { display: block; }
+.seg button:active { background: color-mix(in srgb, var(--label) var(--mica-state-pressed), var(--container)); }
+.seg button:focus-visible { outline-offset: -3px; }
+.seg button:hover { background: color-mix(in srgb, var(--label) var(--mica-state-hover), var(--container)); }
 
 /* A new token, shown once */
-.secret code { display: block; margin-top: var(--mica-space-2); padding: var(--mica-space-2) var(--mica-space-3); border: var(--mica-line-width) solid var(--mica-outline-variant); border-radius: var(--mica-shape-small); background: var(--mica-surface-container-low); overflow-wrap: anywhere; }
+.secret { background: var(--mica-surface-container-low); }
+.secret code { display: block; margin-top: var(--mica-space-1); }
 
 /* Activity: one line each */
 .act { display: flex; align-items: center; justify-content: space-between; gap: var(--mica-space-4); min-height: var(--mica-control-lg); padding: var(--mica-space-2) var(--mica-space-4); }
@@ -68,11 +89,12 @@ input::placeholder { color: var(--mica-on-surface-variant); }
   main > h1 { margin-top: var(--mica-space-4); }
   .sec { grid-template-columns: minmax(0, 1fr); gap: var(--mica-space-4); }
   .sec h2 { margin-top: 0; }
-  .field { grid-template-columns: 1fr; gap: var(--mica-space-2); }
 }
 @media (max-width: 639px) {
   .wide { display: none; }
   .bar { gap: var(--mica-space-3); }
+  .seg { display: flex; justify-self: stretch; }
+  .seg button { flex: 1 1 auto; padding: 0 var(--mica-space-2); gap: var(--mica-space-1); }
   .row.stack { flex-wrap: wrap; }
   .row.stack > .grow { flex-basis: 100%; }
   .row.stack > .btn { width: 100%; }

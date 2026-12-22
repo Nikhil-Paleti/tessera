@@ -47,10 +47,12 @@
           <div class="grow s">Add an iPhone, Mac or another device.</div>
           <button class="btn secondary" id="passkey-open" type="button">Add passkey</button>
         </div>
-        <form class="row" id="passkey-form" hidden>
-          <input id="name" maxlength="64" placeholder="Name it, e.g. iPhone" aria-label="Passkey name" required>
-          <button class="btn ghost" id="passkey-cancel" type="button">Cancel</button>
-          <button class="btn" id="add" type="submit">Add</button>
+        <form class="form" id="passkey-form" hidden>
+          <div class="field"><label class="l" for="name">Passkey name</label><input id="name" maxlength="64" placeholder="e.g. iPhone" required></div>
+          <div class="foot">
+            <button class="btn ghost" id="passkey-cancel" type="button">Cancel</button>
+            <button class="btn" id="add" type="submit">Add</button>
+          </div>
         </form>
       </div>
     </section>
@@ -68,30 +70,30 @@
           <div class="grow s" id="token-prompt-text">No tokens yet.</div>
           <button class="btn secondary" id="token-open" type="button">New token</button>
         </div>
-        <form id="token-form" hidden>
+        <form class="form" id="token-form" hidden>
           <div class="field"><label class="l" for="token-name">Name</label><input id="token-name" maxlength="64" placeholder="e.g. n8n morning summary" required></div>
           <div class="field"><label class="l" for="token-app">App</label><input id="token-app" placeholder="e.g. https://app.example.com" required></div>
           <div class="field"><span class="l" id="access-label">Access</span>
             <div class="seg" id="token-scope" role="group" aria-labelledby="access-label">
-              <button type="button" data-value="read" aria-pressed="true">Read only</button>
-              <button type="button" data-value="read-write" aria-pressed="false">Read &amp; write</button>
+              <button type="button" data-value="read" aria-pressed="true"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg>Read only</button>
+              <button type="button" data-value="read-write" aria-pressed="false"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg>Read &amp; write</button>
             </div>
           </div>
           <div class="field"><span class="l" id="expires-label">Expires</span>
             <div class="seg" id="token-expiry" role="group" aria-labelledby="expires-label">
-              <button type="button" data-value="30" aria-pressed="false">30 days</button>
-              <button type="button" data-value="90" aria-pressed="true">90 days</button>
-              <button type="button" data-value="365" aria-pressed="false">1 year</button>
+              <button type="button" data-value="30" aria-pressed="false"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg>30 days</button>
+              <button type="button" data-value="90" aria-pressed="true"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg>90 days</button>
+              <button type="button" data-value="365" aria-pressed="false"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></svg>1 year</button>
             </div>
           </div>
           <div class="foot">
-            <button class="btn secondary" id="token-cancel" type="button">Cancel</button>
+            <button class="btn ghost" id="token-cancel" type="button">Cancel</button>
             <button class="btn" id="token-create" type="submit">Make token</button>
           </div>
         </form>
         <div class="row secret" id="new-token" hidden>
           <div class="grow"><div class="t">Copy it now. It won't be shown again.</div><code id="new-token-value"></code></div>
-          <button class="btn ghost" id="new-token-copy" type="button">Copy</button>
+          <button class="btn secondary" id="new-token-copy" type="button">Copy</button>
         </div>
       </div>
     </section>
