@@ -2,6 +2,7 @@ pub mod enroll;
 pub mod handoff;
 mod login;
 mod mica;
+pub mod problem;
 mod verify;
 
 use std::net::{IpAddr, SocketAddr};
@@ -94,6 +95,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/login", get(login::page))
         .route("/enroll", get(enroll::page))
         .route("/logout", get(logout_page).post(logout))
+        .route(problem::EXPIRED_LINK, get(problem::expired_link))
         .route("/healthz", get(|| async { "ok" }))
         .route(
             "/.well-known/oauth-authorization-server",
@@ -108,7 +110,8 @@ pub fn router(state: SharedState) -> Router {
             get(oauth::resource_metadata),
         )
         .merge(limited)
-        .merge(static_routes());
+        .merge(static_routes())
+        .layer(axum::middleware::from_fn(problem::explain));
 
     let hsts = state.cfg.secure_cookies();
     harden(app.with_state(state), hsts)
@@ -321,6 +324,14 @@ pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) -> String 
         .to_string()
 }
 
+/// Is this a browser opening a page? API clients and scripts don't ask for HTML.
+pub fn wants_html(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|accept| accept.contains("text/html"))
+}
+
 pub fn user_agent(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::USER_AGENT)
@@ -470,6 +481,17 @@ mod tests {
         ));
         assert!(!same_origin(&origin, &with("sec-fetch-site", "same-site")));
         assert!(!same_origin(&origin, &HeaderMap::new()));
+    }
+
+    #[test]
+    fn only_browsers_get_pages() {
+        let with = |accept| HeaderMap::from_iter([(header::ACCEPT, accept)]);
+        let browser = HeaderValue::from_static("text/html,application/xhtml+xml");
+        assert!(wants_html(&with(browser)));
+        assert!(!wants_html(&with(HeaderValue::from_static(
+            "application/json"
+        ))));
+        assert!(!wants_html(&HeaderMap::new()));
     }
 
     #[test]

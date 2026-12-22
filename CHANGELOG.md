@@ -15,6 +15,9 @@
 - The admin page asks for a passkey when the admin site isn't on Tailscale, shows which
   passkey you signed in with, and has a Sign out button. When the 10 minutes run out,
   it asks again.
+- When a sign-in link from an app fails, a browser now gets a page that says what
+  happened and what to do, not raw JSON. That covers a bad or expired link, a sign-in
+  that is too old and too many tries. Programs still get the same JSON.
 - A guide for running tessera on one machine with no DNS names:
   [docs/one-machine.md](docs/one-machine.md).
 

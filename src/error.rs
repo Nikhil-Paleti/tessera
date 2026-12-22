@@ -1,7 +1,9 @@
-use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use serde_json::json;
+
+use crate::web::problem::Reason;
 
 /// Errors returned to the browser. Messages are safe to show; internals only go to the log.
 #[derive(Debug)]
@@ -23,7 +25,13 @@ impl IntoResponse for AppError {
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
             }
         };
-        (status, Json(json!({ "error": msg }))).into_response()
+        // `Reason` lets the login site show a browser a page instead.
+        (
+            status,
+            Extension(Reason(msg)),
+            Json(json!({ "error": msg })),
+        )
+            .into_response()
     }
 }
 

@@ -14,12 +14,14 @@ use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use axum::Extension;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
 use crate::pending::{client_key, network_key};
+use crate::web::problem::Reason;
 use crate::web::{SharedState, client_ip};
 
 const WINDOW: Duration = Duration::from_secs(60);
@@ -95,6 +97,7 @@ pub async fn limit(
     tracing::warn!("rate limit: {client} is over {PER_MINUTE} requests a minute");
     let mut res = (
         StatusCode::TOO_MANY_REQUESTS,
+        Extension(Reason("too many requests")),
         "too many requests, try again in a minute\n",
     )
         .into_response();

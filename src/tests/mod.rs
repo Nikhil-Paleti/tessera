@@ -7,4 +7,5 @@ mod agent_tokens;
 mod enroll;
 mod local_names;
 mod oauth;
+mod problem;
 mod sign_in;

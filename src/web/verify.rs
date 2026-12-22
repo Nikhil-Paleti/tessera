@@ -20,7 +20,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use webauthn_rs::prelude::Url;
 
-use super::{SharedState, handoff};
+use super::{SharedState, handoff, problem, wants_html};
 use crate::config::Config;
 use crate::error::AppError;
 use crate::{oauth, session, tokens};
@@ -50,7 +50,13 @@ pub async fn verify(
         if app_method(&headers) != Method::GET {
             return Err(AppError::Forbidden("sign-in links are opened, not posted"));
         }
-        return handoff::finish(&st, &page).await;
+        let done = handoff::finish(&st, &page).await;
+        // A person with an old link gets a page that says so, on the login site.
+        if matches!(done, Err(AppError::Forbidden(_))) && wants_html(&headers) {
+            let page = st.cfg.origin.join(problem::EXPIRED_LINK);
+            return Ok(Redirect::to(page.expect("valid origin").as_str()).into_response());
+        }
+        return done;
     }
     let origin = page.origin().ascii_serialization();
     if session::current_app(&st.db, &st.cfg, &headers, &origin)
@@ -267,14 +273,6 @@ fn app_method(headers: &HeaderMap) -> Method {
         .unwrap_or(Method::POST)
 }
 
-/// Browsers get a redirect to the login page; API clients get a plain 401.
-fn wants_html(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::ACCEPT)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|accept| accept.contains("text/html"))
-}
-
 /// The login page, with `next` set to the page the browser asked for (if it's one of ours).
 fn login_url(cfg: &Config, headers: &HeaderMap) -> Url {
     let mut url = cfg
@@ -483,15 +481,5 @@ mod tests {
         assert_eq!(bearer(&h), Some("tsr_abc"));
         assert_eq!(app_method(&HeaderMap::new()), Method::POST);
         assert_eq!(bearer(&headers(&[("authorization", "Basic xyz")])), None);
-    }
-
-    #[test]
-    fn only_browsers_get_redirected() {
-        assert!(wants_html(&headers(&[(
-            "accept",
-            "text/html,application/xhtml+xml"
-        )])));
-        assert!(!wants_html(&headers(&[("accept", "application/json")])));
-        assert!(!wants_html(&HeaderMap::new()));
     }
 }
