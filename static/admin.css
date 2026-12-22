@@ -12,71 +12,104 @@
 main > h1 { margin-top: var(--mica-space-8); }
 .lead { margin: var(--mica-space-1) 0 var(--mica-space-8); font: var(--mica-type-body-large); letter-spacing: var(--mica-tracking-body-large); color: var(--mica-on-surface-variant); }
 
-/* Sections: name and note on the left, an outlined card on the right */
+/* Sections: name and note on the left, a list on the right */
 .sec { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: var(--mica-space-10); padding-bottom: var(--mica-space-10); }
 .sec h2 { margin: var(--mica-space-4) 0 var(--mica-space-1); }
 .sec .note { color: var(--mica-on-surface-variant); }
-.card { align-self: start; border: var(--mica-line-width) solid var(--mica-outline-variant); border-radius: var(--mica-shape-medium); overflow: hidden; }
-.card > * + *, .list > * + * { border-top: var(--mica-line-width) solid var(--mica-outline-variant); }
+
+/* A list, as Material's segmented one: each row on its own tint, 2px apart, with large
+   corners at both ends. .card clips those, whichever of its rows show. */
+.card { align-self: start; display: grid; gap: 2px; border-radius: var(--mica-shape-large); overflow: hidden; }
+.list { display: grid; gap: 2px; }
+.card > :not(.list), .list > * { border-radius: var(--mica-shape-extra-small); background: var(--mica-list-item-container); }
 .list:empty { display: none; }
 
 /* Rows: Material's two-line list item */
-.row { display: flex; align-items: center; gap: var(--mica-space-4); min-height: var(--mica-list-item-two-line); padding: var(--mica-space-3) var(--mica-space-4); }
+.row { display: flex; align-items: center; gap: var(--mica-space-3); min-height: var(--mica-list-item-two-line); padding: 10px var(--mica-space-4); }
 .row > .btn.ghost { margin-right: calc(-1 * var(--mica-space-1)); }
 .grow { flex: 1; }
 .t { font: var(--mica-type-body-large); letter-spacing: var(--mica-tracking-body-large); overflow-wrap: anywhere; }
 .s { color: var(--mica-on-surface-variant); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .empty { padding: var(--mica-space-6) var(--mica-space-4); color: var(--mica-on-surface-variant); }
 
-/* Fields: outlined, 56 high, the label above */
+/* Fields: outlined, 56 high, the label inside, small above the text. Every field has an
+   example as its placeholder, so the label never needs to take the text's place. */
 .field { display: grid; gap: var(--mica-space-2); justify-items: start; }
 .field > .l { font: var(--mica-type-label-large); letter-spacing: var(--mica-tracking-label-large); color: var(--mica-on-surface-variant); }
+.field:has(> input) { position: relative; }
+.field:has(> input) > .l {
+  position: absolute;
+  top: var(--mica-space-2);
+  left: var(--mica-space-4);
+  font: var(--mica-type-body-small);
+  letter-spacing: var(--mica-tracking-body-small);
+  pointer-events: none;
+}
 input {
   width: 100%;
   height: var(--mica-field-height);
-  padding: 0 var(--mica-space-4);
+  padding: var(--mica-space-4) calc(var(--mica-space-4) - var(--mica-line-width)) 0;
   border: var(--mica-line-width) solid var(--mica-outline);
-  border-radius: var(--mica-shape-extra-small);
+  border-radius: var(--mica-shape-large);
   background: transparent;
   color: inherit;
+  caret-color: var(--mica-primary);
   font: var(--mica-type-body-large);
   letter-spacing: var(--mica-tracking-body-large);
+  transition: background-color var(--mica-duration-short2) var(--mica-easing-standard);
 }
-input:hover { border-color: var(--mica-on-surface); }
-input:focus-visible { outline: none; border-color: var(--mica-primary); box-shadow: var(--mica-focus-field); }
+input:hover { background: color-mix(in srgb, var(--mica-on-surface) var(--mica-state-hover), transparent); }
+input:focus-visible { outline: 3px solid var(--mica-primary); outline-offset: -3px; }
 input::placeholder { color: var(--mica-on-surface-variant); opacity: 1; }
+/* Filled in by the browser: its own colour can hide the label (Safari's yellow does, in dark). */
+input:autofill { box-shadow: inset 0 var(--mica-field-height) var(--mica-secondary-container); -webkit-text-fill-color: var(--mica-on-secondary-container); }
 .form { display: grid; gap: var(--mica-space-5); padding: var(--mica-space-4); }
 .foot { display: flex; justify-content: flex-end; gap: var(--mica-space-2); }
 
-/* Segmented button */
-.seg { display: inline-flex; max-width: 100%; border: var(--mica-line-width) solid var(--mica-outline); border-radius: var(--mica-shape-full); overflow: hidden; }
+/* Segmented button: Material's connected buttons, 2px apart, the picked one darker and
+   fully round */
+.seg { display: inline-flex; gap: 2px; max-width: 100%; }
 .seg button {
-  --container: transparent;
-  --label: var(--mica-on-surface);
+  --container: var(--mica-secondary-container);
+  --label: var(--mica-on-secondary-container);
+  --round: calc(var(--mica-control-md) / 2);
+  --space: var(--mica-space-4);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--mica-space-2);
-  height: calc(var(--mica-control-md) - 2px);
-  padding: 0 var(--mica-space-4);
+  min-width: var(--mica-control-lg);
+  height: var(--mica-control-md);
+  padding: 0 var(--space);
   border: 0;
+  border-radius: var(--mica-shape-small);
   background: var(--container);
   color: var(--label);
   font: var(--mica-type-label-large);
   letter-spacing: var(--mica-tracking-label-large);
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--mica-duration-short2) var(--mica-easing-standard),
+    color var(--mica-duration-short2) var(--mica-easing-standard),
+    border-radius var(--mica-duration-short4) var(--mica-easing-standard);
 }
-.seg button + button { border-left: var(--mica-line-width) solid var(--mica-outline); }
-.seg svg { display: none; width: var(--mica-icon-button); height: var(--mica-icon-button); fill: currentColor; }
-.seg button[aria-pressed="true"] { --container: var(--mica-secondary-container); --label: var(--mica-on-secondary-container); }
+.seg svg { display: none; width: var(--mica-icon-lg); height: var(--mica-icon-lg); fill: currentColor; }
+.seg button[aria-pressed="true"] {
+  --container: var(--mica-secondary);
+  --label: var(--mica-on-secondary);
+  padding-left: calc(var(--space) - var(--mica-space-1));
+  border-radius: var(--round);
+}
 .seg button[aria-pressed="true"] svg { display: block; }
-.seg button:active { background: color-mix(in srgb, var(--label) var(--mica-state-pressed), var(--container)); }
-.seg button:focus-visible { outline-offset: -3px; }
+.seg button:active { border-radius: var(--mica-shape-extra-small); }
+.seg button:first-child { border-top-left-radius: var(--round); border-bottom-left-radius: var(--round); }
+.seg button:last-child { border-top-right-radius: var(--round); border-bottom-right-radius: var(--round); }
 .seg button:hover { background: color-mix(in srgb, var(--label) var(--mica-state-hover), var(--container)); }
+.seg button:focus-visible { position: relative; z-index: 1; background: color-mix(in srgb, var(--label) var(--mica-state-focus), var(--container)); }
+.seg button:active { background: color-mix(in srgb, var(--label) var(--mica-state-pressed), var(--container)); }
 
 /* A new token, shown once */
-.secret { background: var(--mica-surface-container-low); }
 .secret code { display: block; margin-top: var(--mica-space-1); }
 
 /* Activity: one line each */
@@ -126,8 +159,11 @@ main.wrap { padding-bottom: var(--mica-space-12); }
   .wide { display: none; }
   .bar { gap: var(--mica-space-3); }
   .seg { display: flex; justify-self: stretch; }
-  .seg button { flex: 1 1 auto; padding: 0 var(--mica-space-2); gap: var(--mica-space-1); }
-  .row.stack { flex-wrap: wrap; }
+  .seg button { flex: 1 1 auto; }
+  .row.stack { flex-wrap: wrap; padding-block: var(--mica-space-3); }
   .row.stack > .grow { flex-basis: 100%; }
   .row.stack > .btn { width: 100%; }
+}
+@media (max-width: 359px) {
+  .seg button { --space: var(--mica-space-2); gap: var(--mica-space-1); }
 }

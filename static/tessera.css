@@ -87,7 +87,7 @@ code { font: var(--mica-type-code); letter-spacing: 0; overflow-wrap: anywhere; 
   cursor: progress;
 }
 :focus-visible { outline: var(--mica-focus-outline); outline-offset: var(--mica-focus-offset); }
-@media (pointer: coarse) { .btn { position: relative; } .btn::after { content: ""; position: absolute; inset: -4px 0; } }
+@media (pointer: coarse) { .btn, .seg button { position: relative; } :is(.btn, .seg button)::after { content: ""; position: absolute; inset: -4px 0; } }
 
 #status { color: var(--mica-on-surface-variant); }
 #status.error { color: var(--mica-error); }

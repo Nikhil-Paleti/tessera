@@ -31,10 +31,10 @@
 - The sign-in, home, consent, passkey setup and sign-out pages have mica's Material 3
   layout and buttons, and the logo is mica's blue. On the consent page, the warnings
   about who is asking now come before the Allow and Deny buttons.
-- The admin page has mica's Material 3 rows and sections, and on a phone its top bar
-  and long rows fit the screen.
-- The admin forms use mica's taller text fields and segmented buttons, and the field for
-  a passkey's name has a label.
+- The admin page has mica's Material 3 sections and rounded lists, and on a phone its top
+  bar and long rows fit the screen.
+- The admin forms use mica's text fields, with the label inside, and segmented buttons,
+  and the field for a passkey's name has a label.
 - The admin page asks before removing or signing out in its own dialog, not the browser's
   pop-up.
 - Messages on the admin page, such as "Passkey added.", show at the bottom of the screen,
