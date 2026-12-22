@@ -15,10 +15,10 @@
   <script src="/static/admin.js" defer></script>
 </head>
 <body>
-  <header class="top">
+  <header>
     <div class="wrap bar">
       <div class="brand"><span class="app-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="currentColor"><rect x="2" y="2" width="13" height="13" rx="3"/><rect x="17" y="2" width="13" height="13" rx="3" opacity=".7"/><rect x="2" y="17" width="13" height="13" rx="3" opacity=".7"/><rect x="17" y="17" width="13" height="13" rx="3" opacity=".45"/></svg></span>tessera</div>
-      <div class="who" id="me" hidden><span class="dot" aria-hidden="true"></span><span id="me-text"></span><button class="btn ghost" id="signout" type="button" hidden>Sign out</button></div>
+      <div class="who" id="me" hidden><span class="dot" aria-hidden="true"></span><span id="me-text"><span class="wide">Signed in with </span><span id="me-name"></span></span><button class="btn ghost" id="signout" type="button" hidden>Sign out</button></div>
     </div>
   </header>
 
@@ -30,7 +30,7 @@
     <section class="sec" id="signin" hidden>
       <div><h2>Sign in</h2><p class="note">With one of your passkeys. It lasts 10 minutes.</p></div>
       <div class="card">
-        <form class="row">
+        <form class="row stack">
           <div class="grow s">Use a passkey you already sign in to your apps with.</div>
           <button class="btn" id="signin-go" type="submit"><svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M120-160v-112q0-34 17.5-62.5T184-378q62-31 126-46.5T440-440q20 0 40 1.5t40 4.5q-4 58 21 109.5t73 84.5v80H120ZM760-40l-60-60v-186q-44-13-72-49.5T600-420q0-58 41-99t99-41q58 0 99 41t41 99q0 45-25.5 80T790-290l50 50-60 60 60 60-80 80ZM440-480q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 66-47 113t-113 47Zm300 80q17 0 28.5-11.5T780-440q0-17-11.5-28.5T740-480q-17 0-28.5 11.5T700-440q0 17 11.5 28.5T740-400Z"/></svg>Sign in with a passkey</button>
         </form>
@@ -43,7 +43,7 @@
       <div><h2>Passkeys</h2><p class="note">Devices that can sign you in. Adding one asks that device to make it.</p></div>
       <div class="card">
         <div class="list" id="passkeys"></div>
-        <div class="row" id="passkey-prompt">
+        <div class="row stack" id="passkey-prompt">
           <div class="grow s">Add an iPhone, Mac or another device.</div>
           <button class="btn secondary" id="passkey-open" type="button">Add passkey</button>
         </div>
@@ -64,7 +64,7 @@
       <div><h2>Agent tokens</h2><p class="note">For n8n and scripts. Each token works for one app only, at the exact address you give: scheme, name and port.</p></div>
       <div class="card">
         <div class="list" id="tokens"></div>
-        <div class="row" id="token-prompt">
+        <div class="row stack" id="token-prompt">
           <div class="grow s" id="token-prompt-text">No tokens yet.</div>
           <button class="btn secondary" id="token-open" type="button">New token</button>
         </div>
@@ -108,10 +108,10 @@
 
     <section class="sec">
       <div><h2>Danger zone</h2><p class="note">Signs out every browser, this one too. Passkeys and tokens stay.</p></div>
-      <div class="card danger">
-        <div class="row">
+      <div class="card">
+        <div class="row stack">
           <div class="grow"><div class="t">Sign out everywhere</div><div class="s">You'll need a passkey to get back in.</div></div>
-          <button class="btn danger" id="end-all" type="button">Sign out all</button>
+          <button class="btn secondary" id="end-all" type="button">Sign out all</button>
         </div>
       </div>
     </section>

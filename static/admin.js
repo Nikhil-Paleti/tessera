@@ -58,12 +58,10 @@ function el(tag, className, text) {
   return node;
 }
 
-// A card row: title (with an optional pill), grey line under it, action on the right.
-function row(title, sub, action, pill) {
-  const t = el("div", "t", title);
-  if (pill) t.append(el("span", "pill", pill));
+// A card row: title, grey line under it, action on the right.
+function row(title, sub, action) {
   const text = el("div", "grow");
-  text.append(t, el("div", "s", sub));
+  text.append(el("div", "t", title), el("div", "s", sub));
   const node = el("div", "row");
   node.append(text);
   if (action) node.append(action);
@@ -137,7 +135,8 @@ async function refresh() {
   $("content").hidden = false;
   $("me").hidden = false;
   $("me").title = `Signed in as ${data.me}`;
-  $("me-text").textContent = data.via === "tailscale" ? "On your tailnet" : `Signed in with ${data.me.replace(/^passkey /, "")}`;
+  if (data.via === "tailscale") $("me-text").textContent = "On your tailnet";
+  else $("me-name").textContent = data.me.replace(/^passkey /, "");
   $("signout").hidden = data.via === "tailscale";
 
   fill("passkeys", data.passkeys.map((p) =>

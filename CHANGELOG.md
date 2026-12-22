@@ -28,6 +28,8 @@
 - The sign-in, home, consent, passkey setup and sign-out pages have mica's Material 3
   layout and buttons, and the logo is mica's blue. On the consent page, the warnings
   about who is asking now come before the Allow and Deny buttons.
+- The admin page has mica's Material 3 rows and sections, and on a phone its top bar
+  and long rows fit the screen.
 - Browsers keep mica's fonts and tokens instead of downloading them on every page. Their
   address holds mica's version, so an upgrade still brings the new ones.
 - `--dev` now runs on `.localhost` names: the login site at
