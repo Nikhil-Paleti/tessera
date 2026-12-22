@@ -34,6 +34,8 @@
   a passkey's name has a label.
 - The admin page asks before removing or signing out in its own dialog, not the browser's
   pop-up.
+- Messages on the admin page, such as "Passkey added.", show at the bottom of the screen,
+  so you see them wherever you've scrolled.
 - Browsers keep mica's fonts and tokens instead of downloading them on every page. Their
   address holds mica's version, so an upgrade still brings the new ones.
 - `--dev` now runs on `.localhost` names: the login site at

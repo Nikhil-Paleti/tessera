@@ -48,7 +48,12 @@ function decodeCredentialList(list) {
   for (const c of list || []) c.id = b64url.decode(c.id);
 }
 
-function setStatus(msg, isError = false) {
+let statusTimer;
+
+// Show a message, for `secs` seconds if given, otherwise until the next one.
+function setStatus(msg, isError = false, secs = 0) {
+  clearTimeout(statusTimer);
+  if (secs) statusTimer = setTimeout(setStatus, secs * 1000, "");
   const el = document.getElementById("status");
   el.textContent = msg;
   el.classList.toggle("error", isError);

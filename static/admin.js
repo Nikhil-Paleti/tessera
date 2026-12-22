@@ -140,7 +140,7 @@ async function signIn() {
 async function signOut() {
   await postJSON("/api/signout", {});
   showSignIn(true);
-  setStatus("Signed out of the admin site.");
+  setStatus("Signed out of the admin site.", false, 6);
 }
 
 async function refresh() {
@@ -249,7 +249,7 @@ async function addPasskey() {
   await postJSON("/api/passkeys/finish", { id, credential: credentialToJSON(cred) });
   $("name").value = "";
   toggle("passkey-prompt", "passkey-form", false);
-  setStatus("Passkey added.");
+  setStatus("Passkey added.", false, 6);
   await refresh();
 }
 
