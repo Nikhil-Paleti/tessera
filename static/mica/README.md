@@ -2,8 +2,9 @@
 
 tessera's pages use [mica](https://github.com/Nikhil-Paleti/mica)'s design tokens and
 fonts. These files are an unchanged copy from mica **0.15.1** (tag `v0.15.1`, commit
-`ad55c89`), served by tessera itself from `/static/mica/`, so the pages load nothing
-from outside and need no npm:
+`ad55c89`), served by tessera itself from `/static/mica/0.15.1/`, so the pages load
+nothing from outside and need no npm. The version is in the address so browsers can keep
+the files:
 
 | File | From mica |
 |---|---|
@@ -26,4 +27,6 @@ against the SHA-256 pinned in `src/web/mica.rs`.
 2. Copy the files in the table above from that version's tag.
 3. Put the new SHA-256s (`sha256sum tokens.css fonts.css fonts/*.woff2`) in
    `src/web/mica.rs`, and the version and commit in this file.
-4. Run the tests, and look at every page in light and dark.
+4. Put the new version in `ROUTE` in `src/web/mica.rs` and in the links in
+   `static/*.html`.
+5. Run the tests, and look at every page in light and dark.

@@ -23,7 +23,9 @@
 - Every page (sign-in, home, consent, passkey setup, sign-out, admin) now uses mica
   0.15.1's design tokens and Geist font, follows the system's light or dark setting,
   and shows the logo on an app tile. The pages work the same; only the look changed.
-  mica's files are a pinned copy under `static/mica`, served from `/static/mica/`.
+  mica's files are a pinned copy under `static/mica`, served from `/static/mica/0.15.1/`.
+- Browsers keep mica's fonts and tokens instead of downloading them on every page. Their
+  address holds mica's version, so an upgrade still brings the new ones.
 - `--dev` now runs on `.localhost` names: the login site at
   `http://tessera.localhost:7000`, the admin site at `http://admin.tessera.localhost:7002`
   and passkeys for `tessera.localhost`. Each site and app has its own name, so their

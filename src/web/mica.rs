@@ -10,7 +10,12 @@ use axum::routing::get;
 
 use super::SharedState;
 
-/// Every file served under `/static/mica/`, with its SHA-256 as it came from mica.
+/// Where the files are served. mica's version is part of the address, so a browser can
+/// keep them for good and still get the new ones after an update.
+const ROUTE: &str = "/static/mica/0.15.1/{*file}";
+
+/// Every file served under `/static/mica/<version>/`, with its SHA-256 as it came from
+/// mica.
 const FILES: &[(&str, &str, &[u8], &str)] = &[
     (
         "tokens.css",
@@ -63,12 +68,19 @@ const FILES: &[(&str, &str, &[u8], &str)] = &[
 ];
 
 pub fn routes() -> Router<SharedState> {
-    Router::new().route("/static/mica/{*file}", get(file))
+    Router::new().route(ROUTE, get(file))
 }
 
 async fn file(Path(name): Path<String>) -> Response {
     match FILES.iter().find(|(path, ..)| *path == name) {
-        Some((_, kind, body, _)) => ([(header::CONTENT_TYPE, *kind)], *body).into_response(),
+        Some((_, kind, body, _)) => (
+            [
+                (header::CONTENT_TYPE, *kind),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            *body,
+        )
+            .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -77,7 +89,7 @@ async fn file(Path(name): Path<String>) -> Response {
 mod tests {
     use sha2::{Digest, Sha256};
 
-    use super::FILES;
+    use super::{FILES, ROUTE};
 
     /// The copy is mica's own, byte for byte: an edit here would quietly fork it.
     #[test]
@@ -104,18 +116,42 @@ mod tests {
         }
     }
 
+    /// Every page links mica's files at the address they are served from.
+    #[test]
+    fn pages_link_only_served_files() {
+        let base = ROUTE.trim_end_matches("{*file}");
+        for page in [
+            include_str!("../../static/admin.html"),
+            include_str!("../../static/consent.html"),
+            include_str!("../../static/enroll.html"),
+            include_str!("../../static/home.html"),
+            include_str!("../../static/login.html"),
+            include_str!("../../static/logout.html"),
+        ] {
+            let links: Vec<&str> = page
+                .split('"')
+                .filter(|part| part.starts_with("/static/mica/"))
+                .collect();
+            assert!(!links.is_empty());
+            for link in links {
+                let name = link.strip_prefix(base).unwrap_or_default();
+                assert!(FILES.iter().any(|(p, ..)| *p == name), "{link}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn both_sites_serve_the_files_and_nothing_else() {
         use crate::testing::{TestApp, admin_request, get, send};
         let app = TestApp::new().await;
-        let css = send(&app.login, get("/static/mica/tokens.css", &[])).await;
+        let css = send(&app.login, get("/static/mica/0.15.1/tokens.css", &[])).await;
         assert_eq!(css.status, axum::http::StatusCode::OK);
         assert_eq!(css.header("content-type"), Some("text/css; charset=utf-8"));
         let font = send(
             &app.admin,
             admin_request(
                 "GET",
-                "/static/mica/fonts/geist-latin-wght-normal.woff2",
+                "/static/mica/0.15.1/fonts/geist-latin-wght-normal.woff2",
                 None,
                 crate::testing::OWNER_IP,
                 &[],
@@ -123,10 +159,17 @@ mod tests {
         )
         .await;
         assert_eq!(font.header("content-type"), Some("font/woff2"));
+        // Kept by the browser, unlike the pages themselves.
+        let kept = Some("public, max-age=31536000, immutable");
+        assert_eq!(css.header("cache-control"), kept);
+        assert_eq!(font.header("cache-control"), kept);
+        let page = send(&app.login, get("/login", &[])).await;
+        assert_eq!(page.header("cache-control"), Some("no-store"));
         for path in [
-            "/static/mica/README.md",
-            "/static/mica/../Cargo.toml",
-            "/static/mica/LICENSE",
+            "/static/mica/tokens.css",
+            "/static/mica/0.15.1/README.md",
+            "/static/mica/0.15.1/../Cargo.toml",
+            "/static/mica/0.15.1/LICENSE",
         ] {
             let res = send(&app.login, get(path, &[])).await;
             assert_ne!(res.status, axum::http::StatusCode::OK, "{path}");
