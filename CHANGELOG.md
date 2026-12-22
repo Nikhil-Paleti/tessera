@@ -32,6 +32,8 @@
   and long rows fit the screen.
 - The admin forms use mica's taller text fields and segmented buttons, and the field for
   a passkey's name has a label.
+- The admin page asks before removing or signing out in its own dialog, not the browser's
+  pop-up.
 - Browsers keep mica's fonts and tokens instead of downloading them on every page. Their
   address holds mica's version, so an upgrade still brings the new ones.
 - `--dev` now runs on `.localhost` names: the login site at

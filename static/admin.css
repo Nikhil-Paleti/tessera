@@ -1,5 +1,6 @@
-/* Admin site layout, on mica's tokens and tessera.css. Rows, fields
-   and segments are mica's ListRow, TextField and SegmentedControl in plain CSS. */
+/* Admin site layout, on mica's tokens and tessera.css. Rows, fields,
+   segments and the dialog are mica's ListRow, TextField, SegmentedControl and Dialog in
+   plain CSS. */
 
 .wrap { max-width: 1040px; margin: 0 auto; padding: 0 var(--mica-space-6); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: var(--mica-space-4); height: var(--mica-header-height); }
@@ -83,6 +84,21 @@ input::placeholder { color: var(--mica-on-surface-variant); opacity: 1; }
 /* Activity: one line each */
 .act { display: flex; align-items: center; justify-content: space-between; gap: var(--mica-space-4); min-height: var(--mica-control-lg); padding: var(--mica-space-2) var(--mica-space-4); }
 .act > :last-child { flex: none; color: var(--mica-on-surface-variant); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Questions: Material's dialog */
+dialog {
+  width: calc(100vw - 2 * var(--mica-space-4));
+  max-width: var(--mica-dialog-sm);
+  padding: var(--mica-space-6);
+  border: 0;
+  border-radius: var(--mica-shape-extra-large);
+  background: var(--mica-surface-container-high);
+  box-shadow: var(--mica-elevation-3);
+  color: var(--mica-on-surface);
+}
+dialog::backdrop { background: var(--mica-scrim); }
+dialog h2 { font: var(--mica-type-headline-small); letter-spacing: 0; overflow-wrap: anywhere; }
+dialog p { margin: var(--mica-space-4) 0 var(--mica-space-6); color: var(--mica-on-surface-variant); }
 
 @media (max-width: 899px) {
   .wrap { padding: 0 var(--mica-space-4); }

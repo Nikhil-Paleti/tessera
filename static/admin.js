@@ -78,16 +78,30 @@ async function send(method, url) {
   return res.status === 204 ? null : res.json();
 }
 
+// Ask in the page's own dialog. True if the person pressed the button named `verb`;
+// Cancel and Escape are a no.
+function ask(title, text, verb) {
+  const dialog = $("ask");
+  $("ask-title").textContent = title;
+  $("ask-text").textContent = text;
+  $("ask-yes").textContent = verb;
+  dialog.returnValue = "no";
+  dialog.showModal();
+  return new Promise((answer) => {
+    dialog.addEventListener("close", () => answer(dialog.returnValue === "yes"), { once: true });
+  });
+}
+
 // A quiet button that asks first, runs `action`, then reloads.
-function quiet(label, question, action) {
+function quiet(label, title, text, action) {
   const button = el("button", "btn ghost", label);
   button.type = "button";
-  button.addEventListener("click", () => confirmThen(question, action));
+  button.addEventListener("click", () => confirmThen(title, text, label, action));
   return button;
 }
 
-async function confirmThen(question, action) {
-  if (!confirm(question)) return;
+async function confirmThen(title, text, verb, action) {
+  if (!(await ask(title, text, verb))) return;
   try {
     await action();
     await refresh();
@@ -143,21 +157,21 @@ async function refresh() {
     row(
       p.name,
       `Added ${date(p.created_at)} · ${p.last_used_at ? `used ${ago(p.last_used_at)}` : "never used"}`,
-      quiet("Remove", `Remove "${p.name}"? Browsers signed in with it are signed out.`, () => confirmed(() => send("DELETE", `/api/passkeys/${p.id}`))),
+      quiet("Remove", `Remove "${p.name}"?`, "Browsers signed in with it are signed out.", () => confirmed(() => send("DELETE", `/api/passkeys/${p.id}`))),
     )), "No passkeys yet. Run tessera setup --name Laptop on the server and open the link it prints.");
 
   fill("sessions", data.sessions.map((s) =>
     row(
       device(s.user_agent),
       `${s.passkey} · active ${ago(s.last_seen_at)}`,
-      quiet("Sign out", `Sign out ${device(s.user_agent)}?`, () => send("DELETE", `/api/sessions/${s.id}`)),
+      quiet("Sign out", `Sign out ${device(s.user_agent)}?`, "It needs a passkey to get back in.", () => send("DELETE", `/api/sessions/${s.id}`)),
     )), "No browsers are signed in.");
 
   fill("tokens", data.tokens.map((t) =>
     row(
       t.name,
       `${t.app} · ${t.scope === "read" ? "read only" : "read & write"} · ${t.expires_at ? `expires ${date(t.expires_at)}` : "never expires"} · ${t.last_used_at ? `used ${ago(t.last_used_at)}` : "not used yet"}`,
-      quiet("Revoke", `Revoke "${t.name}"? It stops working immediately.`, () => send("DELETE", `/api/tokens/${t.id}`)),
+      quiet("Revoke", `Revoke "${t.name}"?`, "It stops working immediately.", () => send("DELETE", `/api/tokens/${t.id}`)),
     )));
   $("token-prompt-text").textContent = data.tokens.length ? "Make another for a different agent or app." : "No tokens yet.";
 
@@ -165,7 +179,7 @@ async function refresh() {
     row(
       c.client,
       `${c.resource.replace(/^https?:\/\//, "")} · ${c.scope === "read" ? "read only" : "read & write"} · allowed ${date(c.created_at)} · used ${ago(c.last_used_at)}`,
-      quiet("Disconnect", `Disconnect "${c.client}" from ${c.resource}?`, () => send("DELETE", `/api/connections/${c.id}`)),
+      quiet("Disconnect", `Disconnect "${c.client}"?`, `It can't use ${c.resource} until you allow it again.`, () => send("DELETE", `/api/connections/${c.id}`)),
     )), "Nothing connected yet.");
 
   fill("audit", data.audit.map((a) => {
@@ -269,7 +283,7 @@ $("new-token-copy").addEventListener("click", async (event) => {
 });
 $("signout").addEventListener("click", () => signOut().catch(failed));
 $("end-all").addEventListener("click", () =>
-  confirmThen("Sign out every browser, this one too?", () => send("DELETE", "/api/sessions")));
+  confirmThen("Sign out every browser?", "This one too. You'll need a passkey to get back in.", "Sign out all", () => send("DELETE", "/api/sessions")));
 // A form action that, if the admin sign-in ran out, shows the sign-in instead.
 const guarded = (action) => () => action().catch((err) => {
   if (err.message !== "sign_in_required") throw err;
