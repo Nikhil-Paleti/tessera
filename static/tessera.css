@@ -19,24 +19,24 @@
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
-  background: var(--mica-bg);
-  color: var(--mica-text);
-  font: var(--mica-type-body);
+  background: var(--mica-surface);
+  color: var(--mica-on-surface);
+  font: var(--mica-type-body-medium);
   -webkit-font-smoothing: antialiased;
 }
 ::selection { background: var(--mica-selection); color: var(--mica-on-selection); }
 
 h1, h2, p { margin: 0; text-wrap: pretty; }
 h1, h2 { text-wrap: balance; }
-h1 { font: var(--mica-type-h1); letter-spacing: var(--mica-tracking-tighter); }
-h2 { font: var(--mica-type-h4); }
-strong { font-weight: var(--mica-weight-semibold); color: var(--mica-text); }
-a { color: var(--mica-text); text-underline-offset: 3px; }
+h1 { font: var(--mica-type-headline-medium); letter-spacing: var(--mica-tracking-tighter); }
+h2 { font: var(--mica-type-title-medium); }
+strong { font-weight: var(--mica-weight-semibold); color: var(--mica-on-surface); }
+a { color: var(--mica-on-surface); text-underline-offset: 3px; }
 code { font: var(--mica-type-code); font-family: var(--mica-font-mono); }
-.muted { color: var(--mica-text-2); }
+.muted { color: var(--mica-on-surface-variant); }
 
 /* The brand: tessera's mark on mica's AppMark tile, then the name. */
-.brand { display: flex; align-items: center; gap: var(--mica-space-3); font: var(--mica-type-h4); }
+.brand { display: flex; align-items: center; gap: var(--mica-space-3); font: var(--mica-type-title-medium); }
 .app-mark {
   display: inline-grid;
   place-items: center;
@@ -50,7 +50,7 @@ code { font: var(--mica-type-code); font-family: var(--mica-font-mono); }
 .app-mark svg { width: 62%; height: 62%; }
 
 /* Buttons: one primary per view; secondary for the rest. */
-button { font: var(--mica-type-label); color: inherit; cursor: pointer; }
+button { font: var(--mica-type-label-large); color: inherit; cursor: pointer; }
 .btn, .solo button {
   display: inline-flex;
   align-items: center;
@@ -58,37 +58,37 @@ button { font: var(--mica-type-label); color: inherit; cursor: pointer; }
   height: var(--mica-control-md);
   padding: 0 var(--mica-space-4);
   border: var(--mica-line-width) solid transparent;
-  border-radius: var(--mica-radius-md);
-  background: var(--mica-accent);
-  color: var(--mica-on-accent);
+  border-radius: var(--mica-shape-small);
+  background: var(--mica-primary);
+  color: var(--mica-on-primary);
   box-shadow: var(--mica-shadow-mini);
   white-space: nowrap;
-  transition: background var(--mica-duration-fast) var(--mica-ease);
+  transition: background var(--mica-duration-short2) var(--mica-easing-standard);
 }
 .btn:hover, .solo button:hover { background: var(--mica-accent-hover); }
 .btn.secondary, .solo button.secondary {
-  background: var(--mica-surface);
-  color: var(--mica-text);
-  border-color: var(--mica-line-strong);
+  background: var(--mica-surface-container-low);
+  color: var(--mica-on-surface);
+  border-color: var(--mica-outline);
 }
-.btn.secondary:hover, .solo button.secondary:hover { background: var(--mica-hover); border-color: var(--mica-line-hover); }
-.btn.danger { background: var(--mica-surface); color: var(--mica-danger-text); border-color: var(--mica-line-strong); }
-.btn.danger:hover { background: var(--mica-danger-soft); }
+.btn.secondary:hover, .solo button.secondary:hover { background: var(--mica-hover); border-color: var(--mica-on-surface); }
+.btn.danger { background: var(--mica-surface-container-low); color: var(--mica-error); border-color: var(--mica-outline); }
+.btn.danger:hover { background: var(--mica-error-container); }
 .ghost {
   height: var(--mica-control-sm);
   padding: 0 var(--mica-space-3);
   border: 0;
-  border-radius: var(--mica-radius-md);
+  border-radius: var(--mica-shape-small);
   background: none;
-  color: var(--mica-text-2);
+  color: var(--mica-on-surface-variant);
   white-space: nowrap;
 }
-.ghost:hover { background: var(--mica-hover); color: var(--mica-text); }
+.ghost:hover { background: var(--mica-hover); color: var(--mica-on-surface); }
 button:disabled { opacity: var(--mica-disabled-opacity); cursor: progress; }
 :focus-visible { outline: var(--mica-focus-outline); outline-offset: var(--mica-focus-offset); }
 
-#status { font: var(--mica-type-small); color: var(--mica-text-2); }
-#status.error { color: var(--mica-danger-text); }
+#status { font: var(--mica-type-body-medium); color: var(--mica-on-surface-variant); }
+#status.error { color: var(--mica-error); }
 #status:empty { display: none; }
 
 /* One card in the middle of the page: sign-in, setup, consent, sign-out. */
@@ -99,13 +99,13 @@ button:disabled { opacity: var(--mica-disabled-opacity); cursor: progress; }
   display: grid;
   gap: var(--mica-space-2);
   padding: var(--mica-space-8) var(--mica-space-6) var(--mica-space-6);
-  background: var(--mica-surface);
-  border: var(--mica-line-width) solid var(--mica-line);
-  border-radius: var(--mica-radius-2xl);
-  box-shadow: var(--mica-shadow-card);
+  background: var(--mica-surface-container-low);
+  border: var(--mica-line-width) solid var(--mica-outline-variant);
+  border-radius: var(--mica-shape-large);
+  box-shadow: var(--mica-elevation-1);
 }
-.solo h1 { font: var(--mica-type-display); letter-spacing: var(--mica-tracking-tighter); }
+.solo h1 { font: var(--mica-type-display-small); letter-spacing: var(--mica-tracking-tighter); }
 .solo form { display: grid; gap: var(--mica-space-2); margin-top: var(--mica-space-4); }
 .solo #status { margin-top: var(--mica-space-2); }
-.solo .note { margin-top: var(--mica-space-2); font: var(--mica-type-small); color: var(--mica-text-2); }
+.solo .note { margin-top: var(--mica-space-2); font: var(--mica-type-body-medium); color: var(--mica-on-surface-variant); }
 .solo .note code { word-break: break-all; }

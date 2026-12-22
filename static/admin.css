@@ -2,38 +2,38 @@
    only for state (the green "you're in" dot, red for the danger zone). */
 
 /* Top bar */
-.top { border-bottom: var(--mica-line-width) solid var(--mica-line); background: var(--mica-bg); }
+.top { border-bottom: var(--mica-line-width) solid var(--mica-outline-variant); background: var(--mica-surface); }
 .wrap { max-width: var(--mica-page-width); margin: 0 auto; padding: 0 var(--mica-space-8); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: var(--mica-space-4); height: calc(var(--mica-header-height) + var(--mica-space-3)); }
-.who { display: flex; align-items: center; gap: var(--mica-space-2); font: var(--mica-type-small); color: var(--mica-text-2); }
-.dot { width: var(--mica-dot-sm); height: var(--mica-dot-sm); border-radius: var(--mica-radius-full); background: var(--mica-ok-solid); }
+.who { display: flex; align-items: center; gap: var(--mica-space-2); font: var(--mica-type-body-medium); color: var(--mica-on-surface-variant); }
+.dot { width: var(--mica-dot-sm); height: var(--mica-dot-sm); border-radius: var(--mica-shape-full); background: var(--mica-ok-solid); }
 
 main > h1 { margin: var(--mica-space-12) 0 var(--mica-space-1); }
-.lead { margin: 0 0 var(--mica-space-10); font: var(--mica-type-body-lg); color: var(--mica-text-2); }
+.lead { margin: 0 0 var(--mica-space-10); font: var(--mica-type-body-large); color: var(--mica-on-surface-variant); }
 main > #status { margin: calc(-1 * var(--mica-space-6)) 0 var(--mica-space-6); }
 
 /* Sections: name and note on the left, card on the right */
-.sec { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--mica-space-12); padding: var(--mica-space-8) 0; border-top: var(--mica-line-width) solid var(--mica-line); }
+.sec { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--mica-space-12); padding: var(--mica-space-8) 0; border-top: var(--mica-line-width) solid var(--mica-outline-variant); }
 #content > .sec:last-child { padding-bottom: var(--mica-space-16); }
 .sec h2 { margin-bottom: var(--mica-space-1); }
-.sec .note { max-width: 240px; font: var(--mica-type-small); color: var(--mica-text-2); }
+.sec .note { max-width: 240px; font: var(--mica-type-body-medium); color: var(--mica-on-surface-variant); }
 
 .card {
-  background: var(--mica-surface);
-  border: var(--mica-line-width) solid var(--mica-line);
-  border-radius: var(--mica-radius-2xl);
-  box-shadow: var(--mica-shadow-card);
+  background: var(--mica-surface-container-low);
+  border: var(--mica-line-width) solid var(--mica-outline-variant);
+  border-radius: var(--mica-shape-large);
+  box-shadow: var(--mica-elevation-1);
   overflow: hidden;
 }
-.card > * + *, .list > * + * { border-top: var(--mica-line-width) solid var(--mica-line); }
+.card > * + *, .list > * + * { border-top: var(--mica-line-width) solid var(--mica-outline-variant); }
 .list:empty { display: none; }
 
 .row { display: flex; align-items: center; gap: var(--mica-space-4); min-height: calc(var(--mica-row) + var(--mica-space-5)); padding: var(--mica-space-3) var(--mica-space-5); }
 .grow { flex: 1; }
-.t { font: var(--mica-type-label); overflow-wrap: anywhere; }
-.s { font: var(--mica-type-small); color: var(--mica-text-2); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.pill { margin-left: var(--mica-space-2); padding: 0 var(--mica-space-2); border: var(--mica-line-width) solid var(--mica-line); border-radius: var(--mica-radius-full); font: var(--mica-type-caption); color: var(--mica-text-2); white-space: nowrap; }
-.empty { padding: var(--mica-space-6) var(--mica-space-5); text-align: center; font: var(--mica-type-small); color: var(--mica-text-3); }
+.t { font: var(--mica-type-label-large); overflow-wrap: anywhere; }
+.s { font: var(--mica-type-body-medium); color: var(--mica-on-surface-variant); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pill { margin-left: var(--mica-space-2); padding: 0 var(--mica-space-2); border: var(--mica-line-width) solid var(--mica-outline-variant); border-radius: var(--mica-shape-full); font: var(--mica-type-body-small); color: var(--mica-on-surface-variant); white-space: nowrap; }
+.empty { padding: var(--mica-space-6) var(--mica-space-5); text-align: center; font: var(--mica-type-body-medium); color: var(--mica-on-surface-variant); }
 
 /* Fields */
 input {
@@ -41,36 +41,36 @@ input {
   max-width: 360px;
   height: var(--mica-control-md);
   padding: 0 var(--mica-space-3);
-  border: var(--mica-line-width) solid var(--mica-line-strong);
-  border-radius: var(--mica-radius-md);
-  background: var(--mica-bg);
-  color: var(--mica-text);
-  font: var(--mica-type-body);
+  border: var(--mica-line-width) solid var(--mica-outline);
+  border-radius: var(--mica-shape-small);
+  background: var(--mica-surface);
+  color: var(--mica-on-surface);
+  font: var(--mica-type-body-medium);
 }
-input:hover { border-color: var(--mica-line-hover); }
-input:focus-visible { outline: none; border-color: var(--mica-line-hover); box-shadow: var(--mica-focus-field); }
-input::placeholder { color: var(--mica-text-3); }
+input:hover { border-color: var(--mica-on-surface); }
+input:focus-visible { outline: none; border-color: var(--mica-on-surface); box-shadow: var(--mica-focus-field); }
+input::placeholder { color: var(--mica-on-surface-variant); }
 @media (pointer: coarse) { input { font-size: var(--mica-font-size-touch); } }
 .row > input { max-width: none; flex: 1; }
 .field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: var(--mica-space-4); padding: var(--mica-space-3) var(--mica-space-5); }
-.field > .l { font: var(--mica-type-label); color: var(--mica-text-2); }
+.field > .l { font: var(--mica-type-label-large); color: var(--mica-on-surface-variant); }
 
 /* Segmented control */
-.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: var(--mica-radius-lg); background: var(--mica-muted); box-shadow: var(--mica-shadow-mini-inset); justify-self: start; }
-.seg button { height: calc(var(--mica-control-sm) - 4px); padding: 0 var(--mica-space-3); border: 0; border-radius: var(--mica-radius-md); background: none; color: var(--mica-text-2); }
-.seg button[aria-pressed="true"] { background: var(--mica-surface); color: var(--mica-text); box-shadow: var(--mica-shadow-mini); }
-.field + .field, .foot { border-top: var(--mica-line-width) solid var(--mica-line); }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: var(--mica-shape-medium); background: var(--mica-surface-container-high); box-shadow: var(--mica-shadow-mini-inset); justify-self: start; }
+.seg button { height: calc(var(--mica-control-sm) - 4px); padding: 0 var(--mica-space-3); border: 0; border-radius: var(--mica-shape-small); background: none; color: var(--mica-on-surface-variant); }
+.seg button[aria-pressed="true"] { background: var(--mica-surface-container-low); color: var(--mica-on-surface); box-shadow: var(--mica-shadow-mini); }
+.field + .field, .foot { border-top: var(--mica-line-width) solid var(--mica-outline-variant); }
 .foot { display: flex; justify-content: flex-end; gap: var(--mica-space-2); padding: var(--mica-space-3) var(--mica-space-5); }
 
 /* A new token, shown once */
-.secret code { display: block; margin-top: var(--mica-space-2); padding: var(--mica-space-2) var(--mica-space-3); border: var(--mica-line-width) solid var(--mica-line); border-radius: var(--mica-radius-md); background: var(--mica-bg-subtle); overflow-wrap: anywhere; }
+.secret code { display: block; margin-top: var(--mica-space-2); padding: var(--mica-space-2) var(--mica-space-3); border: var(--mica-line-width) solid var(--mica-outline-variant); border-radius: var(--mica-shape-small); background: var(--mica-surface-container-low); overflow-wrap: anywhere; }
 
 /* Activity: event left, time right */
-.act { display: flex; justify-content: space-between; gap: var(--mica-space-4); padding: var(--mica-space-3) var(--mica-space-5); font: var(--mica-type-small); }
-.act > :last-child { color: var(--mica-text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.act { display: flex; justify-content: space-between; gap: var(--mica-space-4); padding: var(--mica-space-3) var(--mica-space-5); font: var(--mica-type-body-medium); }
+.act > :last-child { color: var(--mica-on-surface-variant); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Danger zone */
-.card.danger .t { color: var(--mica-danger-text); }
+.card.danger .t { color: var(--mica-error); }
 
 @media (max-width: 899px) {
   .wrap { padding: 0 var(--mica-space-4); }

@@ -12,7 +12,7 @@ use super::SharedState;
 
 /// Where the files are served. mica's version is part of the address, so a browser can
 /// keep them for good and still get the new ones after an update.
-const ROUTE: &str = "/static/mica/0.15.1/{*file}";
+const ROUTE: &str = "/static/mica/0.23.7/{*file}";
 
 /// Every file served under `/static/mica/<version>/`, with its SHA-256 as it came from
 /// mica.
@@ -21,49 +21,49 @@ const FILES: &[(&str, &str, &[u8], &str)] = &[
         "tokens.css",
         "text/css; charset=utf-8",
         include_bytes!("../../static/mica/tokens.css"),
-        "0d29cffeb554c32c68602a512fe5c5f2a8debee01fe59dc6e34975ff7d30dc18",
+        "090cdcb64e819258ba837d065aedb71cec7c7b55bc55855cce47fbfac2d995ff",
     ),
     (
         "fonts.css",
         "text/css; charset=utf-8",
         include_bytes!("../../static/mica/fonts.css"),
-        "a470a7918bdf98b324046e045e06ac591c8e637c595eddf3ee68eefdf6a1a5d9",
+        "716e6520600237611911d75e7416149d6b1c7c6d1076913845e31d56ff174a32",
     ),
     (
-        "fonts/geist-latin-wght-normal.woff2",
+        "fonts/google-sans-flex-latin.woff2",
         "font/woff2",
-        include_bytes!("../../static/mica/fonts/geist-latin-wght-normal.woff2"),
-        "19f9c92546aa300c312235e3125af1b81394d8db9a4bc4a425cd5b641d2d54e1",
+        include_bytes!("../../static/mica/fonts/google-sans-flex-latin.woff2"),
+        "3d43de7e50fb9a7ee2b7c9a51fa17e8383680b3d920ca9b972348caac620fc40",
     ),
     (
-        "fonts/geist-latin-ext-wght-normal.woff2",
+        "fonts/google-sans-flex-latin-ext.woff2",
         "font/woff2",
-        include_bytes!("../../static/mica/fonts/geist-latin-ext-wght-normal.woff2"),
-        "824f485b5d26e2f2da3c2b236132ece1bc8e4e43373452950bb0e40548b4313f",
+        include_bytes!("../../static/mica/fonts/google-sans-flex-latin-ext.woff2"),
+        "ac944d1a578c549cedf21e08491c440a4b9f7ef7623798b198f57f7c9f0482f0",
     ),
     (
-        "fonts/geist-latin-wght-italic.woff2",
+        "fonts/roboto-flex-latin.woff2",
         "font/woff2",
-        include_bytes!("../../static/mica/fonts/geist-latin-wght-italic.woff2"),
-        "9b10496762af92659f3b05d2b084b0c8f962c3ecdf637aa764e3b7fd17f5acaf",
+        include_bytes!("../../static/mica/fonts/roboto-flex-latin.woff2"),
+        "551c7026d4bd880a2fca1cad6792fee79e2063d968e7b89f212959f79f8e5a0a",
     ),
     (
-        "fonts/geist-latin-ext-wght-italic.woff2",
+        "fonts/roboto-flex-latin-ext.woff2",
         "font/woff2",
-        include_bytes!("../../static/mica/fonts/geist-latin-ext-wght-italic.woff2"),
-        "56dc9ac98e3fc45e7ee487d03ee205b35858c672f2e15053eabbb119c0bc1e74",
+        include_bytes!("../../static/mica/fonts/roboto-flex-latin-ext.woff2"),
+        "c37aa9b130207edef3b7825383f4c85158b2e1e3112cf9773f1f73bc2cfb8d31",
     ),
     (
-        "fonts/geist-mono-latin-wght-normal.woff2",
+        "fonts/google-sans-code-latin.woff2",
         "font/woff2",
-        include_bytes!("../../static/mica/fonts/geist-mono-latin-wght-normal.woff2"),
-        "684ad5b531f81d43c1e8c7038262d5db7cdc1f68006e04d6c7769efa8d33c8cc",
+        include_bytes!("../../static/mica/fonts/google-sans-code-latin.woff2"),
+        "b62f5682b3abeea32c4722747b3870eeafc97d619fde13181b1a84a5d438ee2f",
     ),
     (
-        "fonts/geist-mono-latin-ext-wght-normal.woff2",
+        "fonts/google-sans-code-latin-ext.woff2",
         "font/woff2",
-        include_bytes!("../../static/mica/fonts/geist-mono-latin-ext-wght-normal.woff2"),
-        "1a189eb997c3e2ece68373e387afaec9e8617424186c4b1ab3cff7c54ba6223b",
+        include_bytes!("../../static/mica/fonts/google-sans-code-latin-ext.woff2"),
+        "6518a3dcbe20457dc2802665f923dc86a5d1aa808fbd0541965976e0c063ad8d",
     ),
 ];
 
@@ -99,7 +99,7 @@ mod tests {
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect();
-            assert_eq!(&got, sha, "static/mica/{path} differs from mica 0.15.1");
+            assert_eq!(&got, sha, "static/mica/{path} differs from mica 0.23.7");
         }
     }
 
@@ -140,18 +140,33 @@ mod tests {
         }
     }
 
+    /// A renamed or removed token would silently drop the style that uses it.
+    #[test]
+    fn our_styles_use_only_tokens_mica_has() {
+        let tokens = std::str::from_utf8(FILES[0].2).unwrap();
+        for css in [
+            include_str!("../../static/tessera.css"),
+            include_str!("../../static/admin.css"),
+        ] {
+            for part in css.split("var(--mica-").skip(1) {
+                let name = part.split([')', ',']).next().unwrap();
+                assert!(tokens.contains(&format!("--mica-{name}:")), "{name}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn both_sites_serve_the_files_and_nothing_else() {
         use crate::testing::{TestApp, admin_request, get, send};
         let app = TestApp::new().await;
-        let css = send(&app.login, get("/static/mica/0.15.1/tokens.css", &[])).await;
+        let css = send(&app.login, get("/static/mica/0.23.7/tokens.css", &[])).await;
         assert_eq!(css.status, axum::http::StatusCode::OK);
         assert_eq!(css.header("content-type"), Some("text/css; charset=utf-8"));
         let font = send(
             &app.admin,
             admin_request(
                 "GET",
-                "/static/mica/0.15.1/fonts/geist-latin-wght-normal.woff2",
+                "/static/mica/0.23.7/fonts/roboto-flex-latin.woff2",
                 None,
                 crate::testing::OWNER_IP,
                 &[],
@@ -167,9 +182,9 @@ mod tests {
         assert_eq!(page.header("cache-control"), Some("no-store"));
         for path in [
             "/static/mica/tokens.css",
-            "/static/mica/0.15.1/README.md",
-            "/static/mica/0.15.1/../Cargo.toml",
-            "/static/mica/0.15.1/LICENSE",
+            "/static/mica/0.23.7/README.md",
+            "/static/mica/0.23.7/../Cargo.toml",
+            "/static/mica/0.23.7/LICENSE",
         ] {
             let res = send(&app.login, get(path, &[])).await;
             assert_ne!(res.status, axum::http::StatusCode::OK, "{path}");

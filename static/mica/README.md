@@ -1,8 +1,8 @@
 # mica, pinned
 
 tessera's pages use [mica](https://github.com/Nikhil-Paleti/mica)'s design tokens and
-fonts. These files are an unchanged copy from mica **0.15.1** (tag `v0.15.1`, commit
-`ad55c89`), served by tessera itself from `/static/mica/0.15.1/`, so the pages load
+fonts. These files are an unchanged copy from mica **0.23.7** (tag `v0.23.7`, commit
+`02dc5dd`), served by tessera itself from `/static/mica/0.23.7/`, so the pages load
 nothing from outside and need no npm. The version is in the address so browsers can keep
 the files:
 
@@ -13,9 +13,14 @@ the files:
 | `fonts/*.woff2`, `fonts/*-OFL.txt` | `src/fonts/` |
 | `LICENSE` | `LICENSE` |
 
-mica is MIT licensed (`LICENSE` here). Geist and Geist Mono are under the SIL Open Font
-License 1.1 (`fonts/Geist-OFL.txt`, `fonts/GeistMono-OFL.txt`), Copyright 2024 The Geist
-Project Authors.
+mica is MIT licensed (`LICENSE` here). The fonts are under the SIL Open Font License 1.1:
+
+- Google Sans Flex, for wide screens: Copyright 2015 The Google Sans Flex Authors
+  (`fonts/GoogleSansFlex-OFL.txt`)
+- Roboto Flex, for phones: Copyright 2017 The Roboto Flex Project Authors
+  (`fonts/RobotoFlex-OFL.txt`)
+- Google Sans Code, for code: Copyright 2025 The Google Sans Code Project Authors
+  (`fonts/GoogleSansCode-OFL.txt`)
 
 Don't edit these files: tessera's own styles go in `static/tessera.css` and
 `static/admin.css`, which use the `--mica-*` variables. A test checks every file

@@ -21,9 +21,10 @@
 ### Changed
 
 - Every page (sign-in, home, consent, passkey setup, sign-out, admin) now uses mica
-  0.15.1's design tokens and Geist font, follows the system's light or dark setting,
-  and shows the logo on an app tile. The pages work the same; only the look changed.
-  mica's files are a pinned copy under `static/mica`, served from `/static/mica/0.15.1/`.
+  0.23.7's Material 3 colors and fonts (Google Sans Flex, and Roboto Flex on phones),
+  follows the system's light or dark setting, and shows the logo on an app tile. The
+  pages work the same; only the look changed. mica's files are a pinned copy under
+  `static/mica`, served from `/static/mica/0.23.7/`.
 - Browsers keep mica's fonts and tokens instead of downloading them on every page. Their
   address holds mica's version, so an upgrade still brings the new ones.
 - `--dev` now runs on `.localhost` names: the login site at
@@ -52,7 +53,7 @@
 
 ### Removed
 
-- The Inter font and `/static/inter.woff2`; pages use mica's Geist instead.
+- The Inter font and `/static/inter.woff2`; pages use mica's fonts instead.
 
 ### Fixed
 
