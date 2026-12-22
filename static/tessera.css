@@ -41,19 +41,21 @@ code { font: var(--mica-type-code); letter-spacing: 0; overflow-wrap: anywhere; 
 }
 .app-mark svg { width: 62%; height: 62%; }
 
-/* Buttons: filled for the one main action, .secondary tonal, .ghost text, .danger. */
+/* Buttons: filled for the one main action, .secondary tonal, .ghost text, .danger.
+   Round is half the height, not shape-full, so squaring off under a press can animate. */
 .btn {
   --container: var(--mica-primary);
   --label: var(--mica-on-primary);
+  --height: var(--mica-control-md);
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   gap: var(--mica-space-2);
-  height: var(--mica-control-md);
-  padding: 0 var(--mica-space-6);
+  height: var(--height);
+  padding: 0 var(--mica-space-4);
   border: 0;
-  border-radius: var(--mica-shape-full);
+  border-radius: calc(var(--height) / 2);
   background: var(--container);
   color: var(--label);
   font: var(--mica-type-label-large);
@@ -61,18 +63,27 @@ code { font: var(--mica-type-code); letter-spacing: 0; overflow-wrap: anywhere; 
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--mica-duration-short2) var(--mica-easing-standard);
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    background-color var(--mica-duration-short2) var(--mica-easing-standard),
+    color var(--mica-duration-short2) var(--mica-easing-standard),
+    box-shadow var(--mica-duration-short2) var(--mica-easing-standard),
+    border-radius var(--mica-duration-short4) var(--mica-easing-standard);
 }
 .btn.secondary { --container: var(--mica-secondary-container); --label: var(--mica-on-secondary-container); }
 .btn.ghost { --container: transparent; --label: var(--mica-primary); padding: 0 var(--mica-space-3); }
 .btn.danger { --container: var(--mica-error); --label: var(--mica-on-error); }
-.btn:has(> svg) { padding-left: var(--mica-space-4); }
+.btn:has(> svg) { padding-left: var(--mica-space-3); }
 .btn > svg { width: var(--mica-icon-button); height: var(--mica-icon-button); fill: currentColor; }
 .btn:hover { background: color-mix(in srgb, var(--label) var(--mica-state-hover), var(--container)); }
-.btn:active { background: color-mix(in srgb, var(--label) var(--mica-state-pressed), var(--container)); }
+.btn:not(.ghost, :disabled, :active):hover { box-shadow: var(--mica-elevation-1); }
+.btn:focus-visible { background: color-mix(in srgb, var(--label) var(--mica-state-focus), var(--container)); }
+.btn:active { border-radius: var(--mica-shape-small); background: color-mix(in srgb, var(--label) var(--mica-state-pressed), var(--container)); }
 .btn:disabled {
-  background: color-mix(in srgb, var(--mica-on-surface) 12%, transparent);
-  color: color-mix(in srgb, var(--mica-on-surface) 38%, transparent);
+  border-radius: calc(var(--height) / 2);
+  background: color-mix(in srgb, var(--mica-on-surface) 10%, transparent);
+  color: color-mix(in srgb, var(--mica-on-surface-variant) 38%, transparent);
   cursor: progress;
 }
 :focus-visible { outline: var(--mica-focus-outline); outline-offset: var(--mica-focus-offset); }
@@ -89,7 +100,7 @@ code { font: var(--mica-type-code); letter-spacing: 0; overflow-wrap: anywhere; 
 .solo h1 { font: var(--mica-type-headline-large); }
 .solo h1 + p { font: var(--mica-type-body-large); letter-spacing: var(--mica-tracking-body-large); }
 .solo .actions { display: flex; flex-direction: column-reverse; gap: var(--mica-space-2); margin-top: var(--mica-space-4); }
-.solo .actions .btn { height: var(--mica-control-lg); }
+.solo .actions .btn { --height: var(--mica-control-lg); }
 .solo .note { color: var(--mica-on-surface-variant); }
 .solo .note code { color: var(--mica-on-surface); }
 @media (min-width: 640px) {
@@ -101,5 +112,5 @@ code { font: var(--mica-type-code); letter-spacing: 0; overflow-wrap: anywhere; 
     border-radius: var(--mica-shape-extra-large);
   }
   .solo .actions { flex-direction: row; justify-content: flex-end; }
-  .solo .actions .btn { height: var(--mica-control-md); }
+  .solo .actions .btn { --height: var(--mica-control-md); }
 }

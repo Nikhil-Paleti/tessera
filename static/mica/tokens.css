@@ -130,7 +130,7 @@
 
     /* Surfaces, on the roles. raised: menus, selects, popovers and dialogs. surface
      (above) is the page, as in Material.
-     hover and press: Material's state layers, on-surface at 8% and 12%. */
+     hover and press: Material's state layers, on-surface at 8% and 10%. */
     --mica-bg: var(--mica-surface);
     --mica-bg-subtle: var(--mica-surface-container-low);
     --mica-raised: var(--mica-surface-container);
@@ -320,24 +320,25 @@
     --mica-line-width-strong: 2px;
 
     /* State layers: Material 3's opacities (md.sys.state) for the
-     on-color laid over an item: hover 8%, focus 12%, pressed 12%, dragged
+     on-color laid over an item: hover 8%, focus 10%, pressed 10%, dragged
      16%. --mica-hover and --mica-press use them on on-surface. */
     --mica-state-hover: 8%;
-    --mica-state-focus: 12%;
-    --mica-state-pressed: 12%;
+    --mica-state-focus: 10%;
+    --mica-state-pressed: 10%;
     --mica-state-dragged: 16%;
     /* Disabled containers: Material dims a filled control's container to
      12% and its content to 38% (--mica-disabled-opacity). */
     --mica-disabled-container-opacity: 0.12;
 
     /* Focus: Material's focus indicator, a 3px ring in secondary, 2px off
-     the control. Fields show focus as Material's outlined fields do, a
-     2px border in primary (the 1px border and a 1px ring). */
+     the control. Fields show focus as Material's text fields do, 3px
+     in primary inside the edge (utils/field-box.css); focus-field draws it as
+     a shadow, beside a 1px border in primary. */
     --mica-focus-outline: 3px solid var(--mica-secondary);
     --mica-focus-offset: 2px;
     --mica-focus-ring:
       0 0 0 2px var(--mica-bg), 0 0 0 5px var(--mica-secondary);
-    --mica-focus-field: 0 0 0 1px var(--mica-primary);
+    --mica-focus-field: inset 0 0 0 2px var(--mica-primary);
 
     /* Shape: Material 3's corner scale (md.sys.shape): none, extra-small 4,
      small 8, medium 12, large 16, extra-large 28 and full. Menus, tooltips
@@ -509,7 +510,7 @@
     --mica-icon-xl: 24px;
     /* Button icons: Material's icon beside a label in a button, segment or
        chip, 18px. */
-    --mica-icon-button: 18px;
+    --mica-icon-button: 20px;
     --mica-icon-stroke: 1.5px;
 
     /* Small parts. Chips: the pills of Badge and the key caps of Kbd. Dots:
@@ -555,16 +556,19 @@
     /* Side sheet (Sheet) width on wide screens; phones get the full screen. */
     --mica-sheet-width: 480px;
     /* Floating layer sizes. Popover sm and md widths; a Menu is at least
-     menu-min-width wide, at most popover-md, and scrolls past
-     menu-max-height; a Combobox list likewise. Each also stays
-     --mica-space-4 narrower than the screen. */
+     menu-min-width wide, at most popover-md, and as high as its items, up to
+     the room in the window (menu-max-height caps it lower); a Combobox list
+     scrolls past its own max-height, six and a half items, so the cut one
+     says there is more. Each also stays --mica-space-4 narrower
+     than the screen. menu-item: the height of an item in all of them. */
     --mica-popover-sm: 240px;
     --mica-popover-md: 320px;
     --mica-menu-min-width: 220px;
-    --mica-menu-max-height: 420px;
+    --mica-menu-item: 44px;
+    --mica-menu-max-height: 100vh;
     --mica-combobox-min-width: 180px;
     --mica-combobox-max-width: 360px;
-    --mica-combobox-max-height: 280px;
+    --mica-combobox-max-height: 286px;
     /* Lists: a Board column's width, the least it shrinks to when the board
      is narrow and the most it grows to when the board is wide (0px: it
      doesn't grow; 100%: the columns always fill the board), and the step a
@@ -578,6 +582,13 @@
      (ListRow, TreeRow, ColumnRow at size md). */
     --mica-list-item: 56px;
     --mica-list-item-two-line: 72px;
+    /* A list item's fill: surface-container on the page, and one step up on
+     any gray surface, so rows show on both. transparent gives plain rows. */
+    --mica-list-item-container: color-mix(
+      in srgb,
+      var(--mica-on-surface) 6%,
+      transparent
+    );
     /* Calendars: a TimeGrid hour's height and the width of its hour axis,
      wide enough for "10 AM" and "All day" in body-small. */
     --mica-time-grid-hour: 48px;
@@ -594,9 +605,9 @@
     /* Canvas text: the least share of its size that text marked
      .mica-canvas-readable draws at on screen, however far out the zoom. */
     --mica-canvas-readable: 0.7;
-    /* TabBar: Material's navigation bar, 80 high (a tab is the bar's full
+    /* TabBar: Material's navigation bar, 64 high (a tab is the bar's full
      height), and its action, a 56 FAB. */
-    --mica-tab-bar-height: 80px;
+    --mica-tab-bar-height: 64px;
     --mica-tab-bar-action: 56px;
 
     /* Motion: Material 3's easing and durations (md.sys.motion). standard

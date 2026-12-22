@@ -12,7 +12,7 @@ use super::SharedState;
 
 /// Where the files are served. mica's version is part of the address, so a browser can
 /// keep them for good and still get the new ones after an update.
-const ROUTE: &str = "/static/mica/0.23.7/{*file}";
+const ROUTE: &str = "/static/mica/0.23.9/{*file}";
 
 /// Every file served under `/static/mica/<version>/`, with its SHA-256 as it came from
 /// mica.
@@ -21,7 +21,7 @@ const FILES: &[(&str, &str, &[u8], &str)] = &[
         "tokens.css",
         "text/css; charset=utf-8",
         include_bytes!("../../static/mica/tokens.css"),
-        "090cdcb64e819258ba837d065aedb71cec7c7b55bc55855cce47fbfac2d995ff",
+        "676c78e1e569d0c094c4afe429020350812e887af3e36de0741aa1c819cf7d87",
     ),
     (
         "fonts.css",
@@ -99,7 +99,7 @@ mod tests {
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect();
-            assert_eq!(&got, sha, "static/mica/{path} differs from mica 0.23.7");
+            assert_eq!(&got, sha, "static/mica/{path} differs from mica 0.23.9");
         }
     }
 
@@ -160,14 +160,14 @@ mod tests {
     async fn both_sites_serve_the_files_and_nothing_else() {
         use crate::testing::{TestApp, admin_request, get, send};
         let app = TestApp::new().await;
-        let css = send(&app.login, get("/static/mica/0.23.7/tokens.css", &[])).await;
+        let css = send(&app.login, get("/static/mica/0.23.9/tokens.css", &[])).await;
         assert_eq!(css.status, axum::http::StatusCode::OK);
         assert_eq!(css.header("content-type"), Some("text/css; charset=utf-8"));
         let font = send(
             &app.admin,
             admin_request(
                 "GET",
-                "/static/mica/0.23.7/fonts/roboto-flex-latin.woff2",
+                "/static/mica/0.23.9/fonts/roboto-flex-latin.woff2",
                 None,
                 crate::testing::OWNER_IP,
                 &[],
@@ -183,9 +183,9 @@ mod tests {
         assert_eq!(page.header("cache-control"), Some("no-store"));
         for path in [
             "/static/mica/tokens.css",
-            "/static/mica/0.23.7/README.md",
-            "/static/mica/0.23.7/../Cargo.toml",
-            "/static/mica/0.23.7/LICENSE",
+            "/static/mica/0.23.9/README.md",
+            "/static/mica/0.23.9/../Cargo.toml",
+            "/static/mica/0.23.9/LICENSE",
         ] {
             let res = send(&app.login, get(path, &[])).await;
             assert_ne!(res.status, axum::http::StatusCode::OK, "{path}");
