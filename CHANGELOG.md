@@ -24,10 +24,10 @@
 ### Changed
 
 - Every page (sign-in, home, consent, passkey setup, sign-out, admin) now uses mica
-  0.23.9's Material 3 colors and fonts (Google Sans Flex, and Roboto Flex on phones),
+  0.23.12's Material 3 colors and fonts (Google Sans Flex, and Roboto Flex on phones),
   follows the system's light or dark setting, and shows the logo on an app tile. The
   pages work the same; only the look changed. mica's files are a pinned copy under
-  `static/mica`, served from `/static/mica/0.23.9/`.
+  `static/mica`, served from `/static/mica/0.23.12/`.
 - The sign-in, home, consent, passkey setup and sign-out pages have mica's Material 3
   layout and buttons, and the logo is mica's blue. On the consent page, the warnings
   about who is asking now come before the Allow and Deny buttons.

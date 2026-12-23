@@ -1,8 +1,8 @@
 # mica, pinned
 
 tessera's pages use [mica](https://github.com/Nikhil-Paleti/mica)'s design tokens and
-fonts. These files are an unchanged copy from mica **0.23.9** (tag `v0.23.9`, commit
-`f8e0b09`), served by tessera itself from `/static/mica/0.23.9/`, so the pages load
+fonts. These files are an unchanged copy from mica **0.23.12** (tag `v0.23.12`, commit
+`3568101`), served by tessera itself from `/static/mica/0.23.12/`, so the pages load
 nothing from outside and need no npm. The version is in the address so browsers can keep
 the files:
 
