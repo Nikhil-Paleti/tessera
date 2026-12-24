@@ -137,6 +137,7 @@ pub fn static_routes() -> Router<SharedState> {
         .route("/static/tessera.css", get(css))
         .route("/static/admin.css", get(admin_css))
         .route("/static/logo.svg", get(logo))
+        .route("/static/apple-touch-icon.png", get(apple_touch_icon))
         .merge(mica::routes())
 }
 
@@ -271,6 +272,14 @@ async fn logo() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "image/svg+xml")],
         include_str!("../../static/logo.svg"),
+    )
+}
+
+/// The icon an iPhone puts on its home screen.
+async fn apple_touch_icon() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "image/png")],
+        include_bytes!("../../static/apple-touch-icon.png"),
     )
 }
 

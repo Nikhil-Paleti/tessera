@@ -25,12 +25,14 @@
 
 - Every page (sign-in, home, consent, passkey setup, sign-out, admin) now uses mica
   0.23.12's Material 3 colors and fonts (Google Sans Flex, and Roboto Flex on phones),
-  follows the system's light or dark setting, and shows the logo on an app tile. The
-  pages work the same; only the look changed. mica's files are a pinned copy under
-  `static/mica`, served from `/static/mica/0.23.12/`.
+  follows the system's light or dark setting. The pages work the same; only the look
+  changed. mica's files are a pinned copy under `static/mica`, served from
+  `/static/mica/0.23.12/`.
 - The sign-in, home, consent, passkey setup and sign-out pages have mica's Material 3
-  layout and buttons, and the logo is mica's blue. On the consent page, the warnings
-  about who is asking now come before the Allow and Deny buttons.
+  layout and buttons. On the consent page, the warnings about who is asking now come
+  before the Allow and Deny buttons.
+- tessera has a new logo, a green and orange key, in the browser tab and on every page. On
+  an iPhone's home screen it is a white key on a green tile.
 - The admin page has mica's Material 3 sections and rounded lists, and on a phone its top
   bar and long rows fit the screen.
 - The admin forms use mica's text fields, with the label inside, and segmented buttons,

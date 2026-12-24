@@ -1,5 +1,5 @@
 /* tessera's own styles, on mica's tokens (static/mica/tokens.css, loaded first).
-   Shared by every page: type, buttons, the brand tile, the status line. The buttons are
+   Shared by every page: type, buttons, the brand, the status line. The buttons are
    mica's Button in plain CSS. Pages with one thing to do add class="solo" to <body>.
    Light and dark follow the system, through mica's light-dark() colours. */
 
@@ -27,19 +27,9 @@ strong { font-weight: var(--mica-weight-medium); color: var(--mica-on-surface); 
 code { font: var(--mica-type-code); letter-spacing: 0; overflow-wrap: anywhere; }
 .muted { color: var(--mica-on-surface-variant); }
 
-/* The brand: tessera's mark on mica's AppMark tile, then the name. */
+/* The brand: tessera's logo with no tile, as mica's bare AppMark, then the name. */
 .brand { display: flex; align-items: center; gap: var(--mica-space-3); font: var(--mica-type-title-large); }
-.app-mark {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: var(--mica-tile-md);
-  height: var(--mica-tile-md);
-  border-radius: calc(var(--mica-tile-md) * 0.28);
-  background: var(--mica-primary);
-  color: var(--mica-on-primary);
-}
-.app-mark svg { width: 62%; height: 62%; }
+.app-mark { flex: none; width: var(--mica-tile-md); height: var(--mica-tile-md); }
 
 /* Buttons: filled for the one main action, .secondary tonal, .ghost text, .danger.
    Round is half the height, not shape-full, so squaring off under a press can animate. */

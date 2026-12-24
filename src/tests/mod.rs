@@ -6,6 +6,7 @@ mod admin_sign_in;
 mod agent_tokens;
 mod enroll;
 mod local_names;
+mod logo;
 mod oauth;
 mod problem;
 mod sign_in;

@@ -4,7 +4,7 @@
 
 .wrap { max-width: 1040px; margin: 0 auto; padding: 0 var(--mica-space-6); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: var(--mica-space-4); height: var(--mica-header-height); }
-.bar .app-mark { width: var(--mica-tile-sm); height: var(--mica-tile-sm); border-radius: calc(var(--mica-tile-sm) * 0.28); }
+.bar .app-mark { width: var(--mica-tile-sm); height: var(--mica-tile-sm); }
 .who { display: flex; align-items: center; gap: var(--mica-space-2); color: var(--mica-on-surface-variant); }
 #me-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { flex: none; width: var(--mica-dot-md); height: var(--mica-dot-md); border-radius: 50%; background: var(--mica-label-green); }
