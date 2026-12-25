@@ -4,6 +4,7 @@
 //! to one MCP server (RFC 8707 `resource`).
 
 mod authorize;
+mod refused;
 mod register;
 mod token;
 
@@ -18,6 +19,7 @@ use crate::error::AppError;
 use crate::web::SharedState;
 
 pub use authorize::{decide as authorize_decide, page as authorize_page};
+pub use refused::Refused;
 pub use register::register;
 pub use token::{check_access, sweep, token};
 

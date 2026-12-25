@@ -41,6 +41,8 @@ pub struct AppState {
     pub admin_sessions: crate::admin::AdminSessions,
     /// Requests per client to the routes in [`router`] that anyone may call.
     pub limits: crate::ratelimit::RateLimit,
+    /// Return addresses refused at OAuth registration, for the log.
+    pub refused: oauth::Refused,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -69,6 +71,7 @@ impl AppState {
             confirmations: crate::admin::Confirmations::new(),
             admin_sessions: crate::admin::AdminSessions::new(),
             limits: crate::ratelimit::RateLimit::new(crate::ratelimit::PER_MINUTE),
+            refused: oauth::Refused::new(),
         }))
     }
 }

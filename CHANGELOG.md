@@ -20,6 +20,8 @@
   that is too old and too many tries. Programs still get the same JSON.
 - A guide for running tessera on one machine with no DNS names:
   [docs/one-machine.md](docs/one-machine.md).
+- When an app asks for a return address tessera doesn't allow, `journalctl -u tessera`
+  now shows the address, so you can see what to add to `TESSERA_OAUTH_REDIRECTS`.
 
 ### Changed
 

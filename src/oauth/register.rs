@@ -22,6 +22,8 @@ use crate::web::{SharedState, client_ip};
 
 const MAX_CLIENTS: i64 = 100;
 const MAX_REDIRECTS: usize = 5;
+/// Of a registration with too many addresses, only the first few are looked at.
+const MAX_LOGGED: usize = 10;
 const PER_IP_PER_HOUR: i64 = 10;
 const PER_NETWORK_PER_HOUR: i64 = 30;
 /// A client with no connection this long after registering is presumed abandoned.
@@ -48,10 +50,20 @@ pub async fn register(
             "expected JSON with redirect_uris",
         ));
     };
-    if req.redirect_uris.is_empty()
-        || req.redirect_uris.len() > MAX_REDIRECTS
-        || !req.redirect_uris.iter().all(|u| valid_redirect(&st.cfg, u))
-    {
+    let sent = req.redirect_uris.len();
+    if sent > MAX_REDIRECTS {
+        st.refused.too_many(sent, MAX_REDIRECTS);
+    }
+    let bad: Vec<&String> = req
+        .redirect_uris
+        .iter()
+        .take(MAX_LOGGED)
+        .filter(|u| !valid_redirect(&st.cfg, u))
+        .collect();
+    for uri in &bad {
+        st.refused.address(uri);
+    }
+    if sent == 0 || sent > MAX_REDIRECTS || !bad.is_empty() {
         return Err(RegisterError::rejected(
             StatusCode::BAD_REQUEST,
             "invalid_redirect_uri",
