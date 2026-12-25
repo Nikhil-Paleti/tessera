@@ -102,6 +102,9 @@
 - With the admin site on Tailscale, tessera now starts when Tailscale is down or logged
   out. Before, it refused to start at all, and then you couldn't sign in to any app. Only
   the admin site stays closed until Tailscale answers.
+- With `TESSERA_ADMIN_TAILSCALE=off`, the admin site's sign-in works like the login
+  site's: it says nothing about your passkeys, and other people's requests can't interrupt
+  yours. A security key that can't sign in on the login site can't sign in here either.
 
 ### Upgrading
 

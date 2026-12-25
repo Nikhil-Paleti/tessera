@@ -2,7 +2,7 @@
 //! a passkey sign-in.
 
 use axum::http::StatusCode;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::config::{Config, OnOff};
 use crate::testing::{
@@ -160,21 +160,53 @@ async fn an_unknown_passkey_cannot_sign_in() {
     );
 }
 
-#[tokio::test]
-async fn with_no_passkeys_the_sign_in_points_to_tessera_setup() {
-    let app = TestApp::with(off()).await;
+/// The first step of a sign-in from `from`.
+async fn start(app: &TestApp, from: &str) -> Value {
     let start = send(
         &app.admin,
-        admin_request("POST", "/api/signin/start", Some(&json!({})), PHONE_IP, &[]),
+        admin_request("POST", "/api/signin/start", Some(&json!({})), from, &[]),
     )
     .await;
-    assert_eq!(start.status, StatusCode::BAD_REQUEST);
-    assert!(
-        start.json()["error"]
-            .as_str()
-            .unwrap()
-            .contains("tessera setup")
-    );
+    assert_eq!(start.status, StatusCode::OK);
+    start.json()
+}
+
+/// Anyone may ask to sign in, so the answer is the same with no passkeys as with some.
+#[tokio::test]
+async fn starting_a_sign_in_reveals_nothing() {
+    let app = TestApp::with(off()).await;
+    let without = start(&app, OTHER_IP).await;
+    add_passkey(&app, "laptop").await;
+    let with = start(&app, OTHER_IP).await;
+    for reply in [without, with] {
+        let options = &reply["options"]["publicKey"];
+        assert_eq!(options["allowCredentials"], json!([]));
+        assert_eq!(reply["options"]["mediation"], Value::Null);
+    }
+}
+
+/// Someone else's sign-ins, however many, don't end the one the owner is in the middle of.
+#[tokio::test]
+async fn other_visitors_cannot_interrupt_a_sign_in() {
+    let app = TestApp::with(off()).await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let mine = start(&app, PHONE_IP).await;
+    for _ in 0..20 {
+        start(&app, OTHER_IP).await;
+    }
+    let credential = key.get(&mine["options"], "https://admin.example.com");
+    let finish = send(
+        &app.admin,
+        admin_request(
+            "POST",
+            "/api/signin/finish",
+            Some(&json!({ "id": mine["id"], "credential": credential })),
+            PHONE_IP,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(finish.status, StatusCode::OK);
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 pub mod enroll;
 pub mod handoff;
-mod login;
+pub mod login;
 mod mica;
 pub mod problem;
 mod verify;
@@ -35,6 +35,8 @@ pub struct AppState {
     pub admin_webauthn: Webauthn,
     pub logins: Pending<DiscoverableAuthentication>,
     pub enrollments: Pending<crate::admin::Enrolling>,
+    /// Sign-ins to the admin site, when it isn't kept on the tailnet.
+    pub admin_logins: Pending<DiscoverableAuthentication>,
     pub admin_checks: Pending<PasskeyAuthentication>,
     pub confirmations: crate::admin::Confirmations,
     /// Passkey sign-ins to the admin site, when it isn't kept on the tailnet.
@@ -67,6 +69,7 @@ impl AppState {
             admin_webauthn,
             logins: Pending::new(),
             enrollments: Pending::new(),
+            admin_logins: Pending::new(),
             admin_checks: Pending::new(),
             confirmations: crate::admin::Confirmations::new(),
             admin_sessions: crate::admin::AdminSessions::new(),

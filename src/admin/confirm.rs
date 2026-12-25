@@ -100,7 +100,7 @@ async fn confirmed(st: &SharedState, headers: &HeaderMap) -> Result<bool, AppErr
     Ok(false)
 }
 
-pub(super) async fn passkey_count(st: &SharedState) -> Result<i64, AppError> {
+async fn passkey_count(st: &SharedState) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar("SELECT COUNT(*) FROM passkey")
         .fetch_one(&st.db)
         .await?)
@@ -125,14 +125,15 @@ pub async fn start(State(st): State<SharedState>) -> Result<Json<serde_json::Val
         .admin_webauthn
         .start_passkey_authentication(&passkeys)
         .map_err(|e| AppError::Internal(format!("start confirmation: {e}")))?;
+    // Only the admin gets here, so one shared quota is fine.
     let id = st.admin_checks.insert("admin", state);
     Ok(Json(json!({ "id": id, "options": options })))
 }
 
 #[derive(Deserialize)]
 pub struct FinishRequest {
-    pub(super) id: String,
-    pub(super) credential: PublicKeyCredential,
+    id: String,
+    credential: PublicKeyCredential,
 }
 
 /// Step 2: check the signature, then allow changes for five minutes.
@@ -143,23 +144,6 @@ pub async fn finish(
     Json(req): Json<FinishRequest>,
 ) -> Result<Response, AppError> {
     let ip = client_ip(&st.cfg, &headers, peer);
-    let (id, name) = check_passkey(&st, &ip, req, "confirm_failed").await?;
-    db::audit(&st.db, "admin_confirmed", Some(&name), Some(&ip)).await;
-    Ok((
-        [(header::SET_COOKIE, grant_cookie(&st, id))],
-        Json(json!({ "ok": true })),
-    )
-        .into_response())
-}
-
-/// The passkey answering an admin challenge from [`start`]: its id and name, once
-/// the signature checks out. A bad answer is audited as `failed`.
-pub(super) async fn check_passkey(
-    st: &SharedState,
-    ip: &str,
-    req: FinishRequest,
-    failed: &str,
-) -> Result<(i64, String), AppError> {
     let state = st
         .admin_checks
         .take(&req.id)
@@ -168,7 +152,7 @@ pub(super) async fn check_passkey(
         .admin_webauthn
         .finish_passkey_authentication(&req.credential, &state)
     else {
-        db::audit(&st.db, failed, None, Some(ip)).await;
+        db::audit(&st.db, "confirm_failed", None, Some(&ip)).await;
         return Err(AppError::Unauthorized("passkey not accepted"));
     };
     let Some(mut stored) = db::list_passkeys(&st.db)
@@ -180,7 +164,12 @@ pub(super) async fn check_passkey(
     };
     let changed = stored.passkey.update_credential(&result) == Some(true);
     db::record_passkey_use(&st.db, stored.id, changed.then_some(&stored.passkey)).await?;
-    Ok((stored.id, stored.name))
+    db::audit(&st.db, "admin_confirmed", Some(&stored.name), Some(&ip)).await;
+    Ok((
+        [(header::SET_COOKIE, grant_cookie(&st, stored.id))],
+        Json(json!({ "ok": true })),
+    )
+        .into_response())
 }
 
 /// A `Set-Cookie` value allowing changes for five minutes, for `passkey_id`.
