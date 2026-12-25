@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
 
+use super::register::valid_redirect;
 use super::resource_origin;
 use crate::crypto::{b64url, hash_token, now, random_token};
 use crate::db;
@@ -51,6 +52,12 @@ pub enum TokenError {
     /// Unknown client: 401, so the client knows to register again.
     Client,
     Internal(AppError),
+}
+
+impl From<AppError> for TokenError {
+    fn from(e: AppError) -> Self {
+        TokenError::Internal(e)
+    }
 }
 
 impl From<sqlx::Error> for TokenError {
@@ -124,6 +131,8 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
         || req.redirect_uri.as_deref() != Some(redirect_uri.as_str())
         || !pkce_matches(verifier, &challenge)
         || !resource_ok
+        // The app may have been removed since the code was given out.
+        || !valid_redirect(st, &redirect_uri).await?
     {
         return Err(TokenError::Grant("invalid_grant"));
     }

@@ -198,14 +198,10 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Url>, App
         return Err(AppError::BadRequest("unknown client"));
     };
     let uris: Vec<String> = serde_json::from_str(&uris)?;
+    // Checked again here: the allowed list may have changed since registration.
+    let valid = valid_redirect(st, &p.redirect_uri).await?;
     let redirect = match Url::parse(&p.redirect_uri) {
-        // Checked again here: the allowed list may have changed since registration.
-        Ok(url)
-            if uris.iter().any(|u| redirect_matches(u, &p.redirect_uri))
-                && valid_redirect(&st.cfg, &p.redirect_uri) =>
-        {
-            url
-        }
+        Ok(url) if valid && uris.iter().any(|u| redirect_matches(u, &p.redirect_uri)) => url,
         _ => {
             return Err(AppError::BadRequest(
                 "redirect_uri is not registered for this client",

@@ -16,10 +16,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use webauthn_rs::prelude::Url;
 
-use crate::config::Config;
+use super::allowed;
 use crate::crypto::{now, random_token};
 use crate::error::AppError;
-use crate::web::{SharedState, client_ip};
+use crate::web::{AppState, SharedState, client_ip};
 
 const MAX_CLIENTS: i64 = 100;
 /// Addresses one app may send. Gemini sends six.
@@ -57,13 +57,13 @@ pub async fn register(
     // An app may register addresses it won't use here: Gemini sends six, five of them
     // Google's own test relays and twins. Register only the allowed ones and say so in
     // the answer (RFC 7591 §3.2.1), so nobody has to allow the others.
-    let (allowed, refused): (Vec<String>, Vec<String>) = req
-        .redirect_uris
-        .into_iter()
-        .take(MAX_REDIRECTS)
-        .partition(|u| valid_redirect(&st.cfg, u));
-    for uri in &refused {
-        st.refused.address(uri);
+    let mut allowed = Vec::new();
+    for uri in req.redirect_uris.into_iter().take(MAX_REDIRECTS) {
+        if valid_redirect(&st, &uri).await? {
+            allowed.push(uri);
+        } else {
+            st.refused.address(&uri);
+        }
     }
     if sent > MAX_REDIRECTS || allowed.is_empty() {
         return Err(RegisterError::rejected(
@@ -137,7 +137,7 @@ pub async fn register(
 }
 
 /// Clients with no connection this long after registering.
-async fn drop_abandoned(st: &crate::web::AppState, t: i64) -> Result<(), AppError> {
+async fn drop_abandoned(st: &AppState, t: i64) -> Result<(), AppError> {
     sqlx::query(
         "DELETE FROM oauth_client WHERE created_at < ?
          AND client_id NOT IN (SELECT client_id FROM oauth_grant)",
@@ -216,14 +216,17 @@ impl IntoResponse for RegisterError {
 }
 
 /// Loopback (for local tools), or one of the allowed callbacks exactly.
-pub fn valid_redirect(cfg: &Config, uri: &str) -> bool {
+pub async fn valid_redirect(st: &AppState, uri: &str) -> Result<bool, AppError> {
     let Ok(url) = Url::parse(uri) else {
-        return false;
+        return Ok(false);
     };
-    uri.len() <= 512
-        && url.fragment().is_none()
-        && ((cfg.oauth_loopback && is_loopback(&url))
-            || cfg.oauth_redirects.iter().any(|allowed| allowed == uri))
+    if uri.len() > 512 || url.fragment().is_some() {
+        return Ok(false);
+    }
+    if st.cfg.oauth_loopback && is_loopback(&url) {
+        return Ok(true);
+    }
+    allowed::is_allowed(&st.db, &st.cfg, uri).await
 }
 
 /// `http://` to this computer: `localhost`, `127.0.0.1` or `[::1]`, any port.
@@ -274,27 +277,26 @@ fn is_invisible_format(c: char) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn redirects_must_be_allowed_or_loopback() {
-        let cfg = Config::for_tests();
-        assert!(valid_redirect(
-            &cfg,
-            "https://claude.ai/api/mcp/auth_callback"
-        ));
-        assert!(valid_redirect(&cfg, "http://localhost:6274/callback"));
-        assert!(valid_redirect(&cfg, "http://127.0.0.1:33418/"));
-        assert!(!valid_redirect(
-            &cfg,
-            "https://claude.ai.evil.example/api/mcp/auth_callback"
-        ));
-        assert!(!valid_redirect(&cfg, "https://claude.ai/other"));
-        assert!(!valid_redirect(
-            &cfg,
-            "http://claude.ai/api/mcp/auth_callback"
-        ));
-        assert!(!valid_redirect(&cfg, "https://localhost/cb"));
-        assert!(!valid_redirect(&cfg, "javascript:alert(1)"));
-        assert!(!valid_redirect(&cfg, "not a url"));
+    #[tokio::test]
+    async fn redirects_must_be_allowed_or_loopback() {
+        let app = crate::testing::TestApp::new().await;
+        for (uri, expect) in [
+            ("https://claude.ai/api/mcp/auth_callback", true),
+            ("http://localhost:6274/callback", true),
+            ("http://127.0.0.1:33418/", true),
+            (
+                "https://claude.ai.evil.example/api/mcp/auth_callback",
+                false,
+            ),
+            ("https://claude.ai/other", false),
+            ("http://claude.ai/api/mcp/auth_callback", false),
+            ("https://localhost/cb", false),
+            ("javascript:alert(1)", false),
+            ("not a url", false),
+        ] {
+            let valid = valid_redirect(&app.state, uri).await.unwrap();
+            assert_eq!(valid, expect, "{uri}");
+        }
     }
 
     #[test]

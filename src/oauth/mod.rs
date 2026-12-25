@@ -3,6 +3,7 @@
 //! dynamic client registration (RFC 7591), PKCE S256 only, and tokens bound
 //! to one MCP server (RFC 8707 `resource`).
 
+mod allowed;
 mod authorize;
 mod refused;
 mod register;
