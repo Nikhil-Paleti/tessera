@@ -51,25 +51,44 @@ impl Session {
 }
 
 /// Create a session and return the raw cookie value (never stored).
+///
+/// `old` is the session this browser already had. The new cookie takes its place, so
+/// signing out could never reach it again: it ends here, and the apps it opened move to
+/// the new session and end with that one.
 pub async fn create(
     db: &SqlitePool,
     passkey_id: i64,
     user_agent: Option<&str>,
+    old: Option<&Session>,
 ) -> Result<String, AppError> {
     let token = random_token();
+    let hash = hash_token(&token);
     let t = now();
+    let mut tx = db.begin().await?;
     sqlx::query(
         "INSERT INTO session (id_hash, passkey_id, created_at, last_seen_at, expires_at, user_agent)
          VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .bind(hash_token(&token))
+    .bind(&hash)
     .bind(passkey_id)
     .bind(t)
     .bind(t)
     .bind(t + IDLE_SECS)
     .bind(user_agent)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
+    if let Some(old) = old {
+        sqlx::query("UPDATE app_session SET session_hash = ? WHERE session_hash = ?")
+            .bind(&hash)
+            .bind(&old.id_hash)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM session WHERE id_hash = ?")
+            .bind(&old.id_hash)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     Ok(token)
 }
 
@@ -89,7 +108,8 @@ pub async fn current(
 }
 
 /// The session behind this request's app cookie, if it was made for `origin` (the
-/// app being asked about) and the session it belongs to is still valid.
+/// app being asked about) and the session it belongs to is still valid. The cookie has
+/// the hard cap too: its session may be newer than it is (see [`create`]).
 pub async fn current_app(
     db: &SqlitePool,
     cfg: &Config,
@@ -98,10 +118,12 @@ pub async fn current_app(
 ) -> Result<Option<Session>, AppError> {
     for token in cookie_values(headers, app_cookie_name(cfg)) {
         let session_hash: Option<String> = sqlx::query_scalar(
-            "SELECT session_hash FROM app_session WHERE id_hash = ? AND origin = ?",
+            "SELECT session_hash FROM app_session
+             WHERE id_hash = ? AND origin = ? AND created_at > ?",
         )
         .bind(hash_token(&token))
         .bind(origin)
+        .bind(now() - MAX_SECS)
         .fetch_optional(db)
         .await?;
         if let Some(hash) = session_hash

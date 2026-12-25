@@ -404,7 +404,17 @@ pub async fn sign_in(
     key: &mut SoftPasskey,
     next: Option<&str>,
 ) -> (Reply, Option<String>) {
-    let start = send(&app.login, post_json("/login/start", &json!({}), &[])).await;
+    sign_in_with(app, key, next, &[]).await
+}
+
+/// [`sign_in`] with these headers, e.g. the cookie of a browser that is already signed in.
+pub async fn sign_in_with(
+    app: &TestApp,
+    key: &mut SoftPasskey,
+    next: Option<&str>,
+    headers: &[(&str, &str)],
+) -> (Reply, Option<String>) {
+    let start = send(&app.login, post_json("/login/start", &json!({}), headers)).await;
     assert_eq!(start.status, StatusCode::OK);
     let start = start.json();
     let origin = app.state.cfg.origin.origin().ascii_serialization();
@@ -414,7 +424,7 @@ pub async fn sign_in(
         post_json(
             "/login/finish",
             &json!({ "id": start["id"], "credential": credential, "next": next }),
-            &[],
+            headers,
         ),
     )
     .await;

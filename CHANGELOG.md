@@ -95,6 +95,10 @@
   stayed and the app signed you straight back in. `GET /logout` now shows a "Sign out
   of every app?" page whose button ends the login session and every app's cookie. An
   optional `next` (one of `TESSERA_APPS`) brings the browser back to that app's sign-in.
+- Signing out now ends every app, also when you had used your passkey again in the same
+  browser, as approving an app often asks. The earlier sign-in used to stay behind with
+  the apps it had opened. Press "Sign out all" on the admin page once after upgrading, to
+  end any left from before.
 
 ### Upgrading
 
