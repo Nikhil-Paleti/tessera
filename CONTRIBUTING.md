@@ -39,6 +39,9 @@ behaviour can be tested without a browser. Add a test for every change in behavi
 
 - **Never edit a file in `migrations/`.** sqlx records a checksum of each one, and a
   changed file stops every existing install from starting. Add a new numbered file.
+- **A migration only adds.** The version before must still work on the new database, so
+  that going back to the old binary is always possible: no dropped or renamed tables or
+  columns, and a new column has a default.
 - **Secrets come from the environment or a file**, never a command-line flag (any user
   on the server can read a process's arguments), and never reach `Debug` output or logs.
 - **Every secret is stored hashed.** Tokens, codes and session ids are SHA-256 hashed
