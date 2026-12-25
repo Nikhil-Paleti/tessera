@@ -10,6 +10,7 @@ use std::time::Duration;
 use axum::http::HeaderMap;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 use tokio::process::Command;
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -40,8 +41,8 @@ pub async fn admin_login(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) ->
     (Some(login.as_str()) == cfg.admin_login.as_deref()).then_some(Admin(login))
 }
 
-/// Did Caddy forward this request? Compares hashes so the check takes the same time
-/// whatever was sent.
+/// Did Caddy forward this request? The check takes the same time whatever was sent:
+/// hashes have one length, and `ct_eq` looks at every byte.
 fn from_caddy(cfg: &Config, headers: &HeaderMap) -> bool {
     let (Some(want), Some(got)) = (
         cfg.admin_proxy_key
@@ -51,7 +52,9 @@ fn from_caddy(cfg: &Config, headers: &HeaderMap) -> bool {
     ) else {
         return false;
     };
-    Sha256::digest(want.as_bytes()) == Sha256::digest(got.as_bytes())
+    Sha256::digest(want.as_bytes())
+        .ct_eq(&Sha256::digest(got.as_bytes()))
+        .into()
 }
 
 /// Runs `tailscale` with these arguments and parses its JSON output. Gives up after
