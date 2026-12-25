@@ -30,6 +30,8 @@
 
 ### Changed
 
+- `/healthz` answers `{"ok":true}` as JSON, not the word `ok`. Change any check of yours
+  that compares the whole answer.
 - Every page (sign-in, home, consent, passkey setup, sign-out, admin) now uses mica
   0.23.12's Material 3 colors and fonts (Google Sans Flex, and Roboto Flex on phones)
   and follows the system's light or dark setting. The pages work the same; only the look
