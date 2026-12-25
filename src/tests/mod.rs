@@ -6,6 +6,7 @@ mod admin_sign_in;
 mod agent_tokens;
 mod allowed_apps;
 mod enroll;
+mod health;
 mod local_names;
 mod logo;
 mod oauth;

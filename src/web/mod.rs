@@ -99,7 +99,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/enroll", get(enroll::page))
         .route("/logout", get(logout_page).post(logout))
         .route(problem::EXPIRED_LINK, get(problem::expired_link))
-        .route("/healthz", get(|| async { "ok" }))
+        .route("/healthz", get(healthz))
         .route(
             "/.well-known/oauth-authorization-server",
             get(oauth::server_metadata),
@@ -127,7 +127,7 @@ pub fn verify_router(state: SharedState) -> Router {
     let app = Router::new()
         .route("/verify", get(verify::verify))
         .route("/verify/mcp", get(verify::verify_mcp))
-        .route("/healthz", get(|| async { "ok" }));
+        .route("/healthz", get(healthz));
     let hsts = state.cfg.secure_cookies();
     harden(app.with_state(state), hsts)
 }
@@ -167,6 +167,11 @@ pub fn harden(router: Router, hsts: bool) -> Router {
 
 fn header_layer(name: HeaderName, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
     SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value))
+}
+
+/// For whatever starts or updates tessera: this listener is up.
+async fn healthz() -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({ "ok": true }))
 }
 
 async fn index(State(st): State<SharedState>, headers: HeaderMap) -> Result<Response, AppError> {
