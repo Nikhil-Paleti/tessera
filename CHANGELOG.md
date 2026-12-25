@@ -81,6 +81,8 @@
 ### Removed
 
 - The Inter font and `/static/inter.woff2`; pages use mica's fonts instead.
+- The warning about `TESSERA_COOKIE_DOMAIN`, a setting without effect since the first
+  public version. If you still have it, you can delete the line.
 
 ### Fixed
 

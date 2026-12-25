@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use webauthn_rs::prelude::RegisterPublicKeyCredential;
 
-use super::{SharedState, client_ip, same_origin};
+use super::{SharedState, client_ip, same_origin, valid_name};
 use crate::config::Config;
 use crate::crypto::{hash_token, now, random_token};
 use crate::error::AppError;
@@ -29,11 +29,8 @@ pub const VALID_SECS: i64 = 15 * 60;
 
 /// Make a link, cancelling any older one, and return its address.
 pub async fn make_link(cfg: &Config, db: &SqlitePool, name: &str) -> anyhow::Result<String> {
-    let name = name.trim();
-    anyhow::ensure!(
-        !name.is_empty() && name.chars().count() <= 64 && !name.chars().any(char::is_control),
-        "--name must be 1 to 64 characters"
-    );
+    let name =
+        valid_name(name).map_err(|_| anyhow::anyhow!("--name must be 1 to 64 characters"))?;
     let token = random_token();
     let t = now();
     let mut tx = db.begin().await?;

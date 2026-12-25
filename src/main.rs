@@ -122,11 +122,6 @@ async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
         }
     }
     let state = web::AppState::new(cfg.clone(), db)?;
-    if cfg.cookie_domain.is_some() {
-        tracing::warn!(
-            "TESSERA_COOKIE_DOMAIN is no longer used (each app gets its own cookie): remove it"
-        );
-    }
     if cfg.apps.is_empty() {
         tracing::warn!(
             "TESSERA_APPS is empty: signing in opens no app (agent tokens and MCP still work)"

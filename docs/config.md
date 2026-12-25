@@ -43,7 +43,6 @@ the same name, except secrets). The deploy example keeps them in
 | `TESSERA_USER_NAME` | `owner` | Your name, sent to apps as `X-Tessera-User` and shown in the passkey picker. Plain ASCII. |
 | `TESSERA_DEV` | unset | `--dev`: one machine with no DNS names. The sites live on `.localhost` names over plain http, and every other check works as on a server: separate names for the login site, the admin site and each app, loopback listeners, https for OAuth redirects. Plain `localhost` and IP addresses are refused, because every site on them would share cookies. The admin site still asks for a passkey, the same as `TESSERA_ADMIN_TAILSCALE=off`, so a forwarded port on a shared machine opens nothing. Add your first passkey with `tessera --dev setup --name <device>`. |
 | `RUST_LOG` | `tessera=info` | Log level, e.g. `tessera=debug`. tessera's own logs never hold secrets, cookies or tokens; keep other crates at `info`. |
-| `TESSERA_COOKIE_DOMAIN` | unset | No longer used: every cookie is host-only. tessera warns if it's set. |
 
 ## What tessera refuses
 

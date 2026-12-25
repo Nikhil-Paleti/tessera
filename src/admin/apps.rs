@@ -11,7 +11,7 @@ use super::identity::Admin;
 use crate::db;
 use crate::error::AppError;
 use crate::oauth::allowed;
-use crate::web::{SharedState, client_ip};
+use crate::web::{SharedState, client_ip, valid_name};
 
 #[derive(Deserialize)]
 pub struct AddRequest {
@@ -34,12 +34,7 @@ pub async fn add(
     Json(req): Json<AddRequest>,
 ) -> Result<StatusCode, AppError> {
     super::confirm::require(&st, &headers).await?;
-    let (name, uri) = (req.name.trim(), req.uri.trim());
-    if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-        return Err(AppError::BadRequest(
-            "name must be 1 to 64 characters, without control characters",
-        ));
-    }
+    let (name, uri) = (valid_name(&req.name)?, req.uri.trim());
     allowed::add(&st.db, &st.cfg, name, uri).await?;
     let detail = format!("{name}, {uri} (by {by})");
     db::audit(

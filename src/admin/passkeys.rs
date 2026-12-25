@@ -14,7 +14,7 @@ use super::confirm;
 use super::identity::Admin;
 use crate::db;
 use crate::error::AppError;
-use crate::web::{SharedState, client_ip};
+use crate::web::{SharedState, client_ip, valid_name};
 
 /// A passkey registration under way: the WebAuthn state and the passkey's name.
 pub struct Enrolling {
@@ -29,12 +29,7 @@ pub async fn begin(
     webauthn: &Webauthn,
     name: &str,
 ) -> Result<(Value, Enrolling), AppError> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-        return Err(AppError::BadRequest(
-            "name must be 1 to 64 characters, without control characters",
-        ));
-    }
+    let name = valid_name(name)?;
     // Don't let the same authenticator register twice.
     let existing = db::list_passkeys(&st.db)
         .await?
