@@ -75,10 +75,18 @@ Every app goes through Caddy's `forward_auth`. The full Caddyfile is in
 	}
 }
 
+(tessera_headers) {
+	header_up X-Tessera-User {http.request.header.X-Tessera-User}
+	header_up X-Tessera-Via {http.request.header.X-Tessera-Via}
+	header_up X-Tessera-Token {http.request.header.X-Tessera-Token}
+	header_up X-Tessera-Scope {http.request.header.X-Tessera-Scope}
+}
+
 app.example.com {
 	# Listed in TESSERA_APPS.
 	import tessera
 	reverse_proxy 127.0.0.1:8001 {
+		import tessera_headers
 		# tessera's cookie for this app, and an agent's tessera token: the app never needs them.
 		header_up Cookie "(^|;\s*)__Host-tessera_app=[^;]*(;\s*)?" "$1"
 		header_up -Authorization
@@ -89,6 +97,8 @@ app.example.com {
 - Apps trust only the exact `X-Tessera-User` and `X-Tessera-Via` headers. Caddy drops
   any the client sent, in every mix of `-` and `_` (CGI, PHP and WSGI read them the same
   way), and tessera always sets all four, or refuses a request that still carries one.
+- `import tessera_headers` sets those headers again as the request leaves for the app,
+  so the app always gets all four. Every app and MCP server needs that line.
 - An app that takes its own `Authorization` header can keep it by leaving out
   `header_up -Authorization`; otherwise drop it, so agent tokens never reach the app.
 - An app must listen on `127.0.0.1` only. The headers prove nothing to a request that
@@ -159,6 +169,7 @@ mcp.example.com {
 			}
 		}
 		reverse_proxy 127.0.0.1:8100 {
+			import tessera_headers
 			# The MCP server never needs the OAuth token itself.
 			header_up -Authorization
 		}
