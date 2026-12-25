@@ -75,6 +75,9 @@
 
 ### Fixed
 
+- Gemini can register. It sends six return addresses at once, and tessera took five at
+  most and only if all were allowed. tessera now takes up to ten, registers those that
+  are allowed and leaves out the rest. If none is allowed, it still refuses.
 - Allow and Deny now work for apps whose return address sends the browser on to another
   site. Chrome stopped those at the approval page, so the buttons did nothing. tessera
   now answers with a short page of its own that goes back to the app.

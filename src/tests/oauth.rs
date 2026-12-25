@@ -189,6 +189,60 @@ async fn registration_takes_only_allowed_redirects() {
     assert_eq!(register(&app, &[]).await.status, StatusCode::BAD_REQUEST);
 }
 
+/// Gemini registers six addresses and uses one. Only the allowed one is registered, and
+/// only that one works afterwards.
+#[tokio::test]
+async fn registration_leaves_out_addresses_that_are_not_allowed() {
+    let mut cfg = Config::for_tests();
+    let good = "https://relay.example/r/app-1";
+    cfg.oauth_redirects = vec![good.to_owned()];
+    let app = TestApp::with(cfg).await;
+    let twins = [
+        "https://relay-sandbox.example/r/app-1",
+        "https://relay-test.example/r/app-1",
+        "https://relay-sandbox.example/a/app-1",
+        "https://relay-test.example/a/app-1",
+        "https://relay.example/a/app-1",
+    ];
+    let mut six = twins.to_vec();
+    six.insert(2, good);
+    let res = register(&app, &six).await;
+    assert_eq!(res.status, StatusCode::CREATED);
+    let client = res.json();
+    assert_eq!(client["redirect_uris"], json!([good]));
+    let stored: String = sqlx::query_scalar("SELECT redirect_uris FROM oauth_client")
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+    assert_eq!(stored, json!([good]).to_string());
+
+    let challenge = challenge();
+    let id = client["client_id"].as_str().unwrap();
+    for uri in six {
+        let mut fields = authorize_fields(id, &challenge);
+        fields[2].1 = uri;
+        let mut url = Url::parse("https://auth.example.com/oauth/authorize").unwrap();
+        url.query_pairs_mut().extend_pairs(&fields);
+        let path = format!("{}?{}", url.path(), url.query().unwrap());
+        let res = send(&app.login, get(&path, &[])).await;
+        if uri == good {
+            assert!(res.header("location").unwrap().contains("/login?next="));
+        } else {
+            assert_eq!(res.status, StatusCode::BAD_REQUEST, "{uri}");
+        }
+    }
+
+    assert_eq!(register(&app, &twins).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        register(&app, &[good; 10]).await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        register(&app, &[good; 11]).await.status,
+        StatusCode::BAD_REQUEST
+    );
+}
+
 #[tokio::test]
 async fn consent_needs_a_session_and_escapes_the_client_name() {
     let app = TestApp::new().await;

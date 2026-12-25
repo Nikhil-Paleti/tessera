@@ -1,8 +1,9 @@
 //! Dynamic client registration (RFC 7591). Open, as MCP clients expect, but
-//! bounded: redirects only to allowed URIs or loopback, a few registrations per IP
-//! (and per IPv6 /48) an hour, and a capped table where unused clients make way for
-//! new ones. A client that registered in the last few minutes is never pushed out,
-//! so a flood can't break a connection you're in the middle of approving.
+//! bounded: only allowed URIs and loopback are registered and any other is left out,
+//! a few registrations per IP (and per IPv6 /48) an hour, and a capped table where
+//! unused clients make way for new ones. A client that registered in the last few
+//! minutes is never pushed out, so a flood can't break a connection you're in the
+//! middle of approving.
 
 use std::net::SocketAddr;
 
@@ -21,9 +22,8 @@ use crate::error::AppError;
 use crate::web::{SharedState, client_ip};
 
 const MAX_CLIENTS: i64 = 100;
-const MAX_REDIRECTS: usize = 5;
-/// Of a registration with too many addresses, only the first few are looked at.
-const MAX_LOGGED: usize = 10;
+/// Addresses one app may send. Gemini sends six.
+const MAX_REDIRECTS: usize = 10;
 const PER_IP_PER_HOUR: i64 = 10;
 const PER_NETWORK_PER_HOUR: i64 = 30;
 /// A client with no connection this long after registering is presumed abandoned.
@@ -54,20 +54,22 @@ pub async fn register(
     if sent > MAX_REDIRECTS {
         st.refused.too_many(sent, MAX_REDIRECTS);
     }
-    let bad: Vec<&String> = req
+    // An app may register addresses it won't use here: Gemini sends six, five of them
+    // Google's own test relays and twins. Register only the allowed ones and say so in
+    // the answer (RFC 7591 §3.2.1), so nobody has to allow the others.
+    let (allowed, refused): (Vec<String>, Vec<String>) = req
         .redirect_uris
-        .iter()
-        .take(MAX_LOGGED)
-        .filter(|u| !valid_redirect(&st.cfg, u))
-        .collect();
-    for uri in &bad {
+        .into_iter()
+        .take(MAX_REDIRECTS)
+        .partition(|u| valid_redirect(&st.cfg, u));
+    for uri in &refused {
         st.refused.address(uri);
     }
-    if sent == 0 || sent > MAX_REDIRECTS || !bad.is_empty() {
+    if sent > MAX_REDIRECTS || allowed.is_empty() {
         return Err(RegisterError::rejected(
             StatusCode::BAD_REQUEST,
             "invalid_redirect_uri",
-            "redirect_uris must be loopback or an allowed callback",
+            "redirect_uris must hold a loopback or allowed callback, and at most 10 in all",
         ));
     }
     // Grouped like sign-in ceremonies: one IPv6 /64 is one client.
@@ -115,7 +117,7 @@ pub async fn register(
     )
     .bind(&client_id)
     .bind(&name)
-    .bind(serde_json::to_string(&req.redirect_uris).map_err(AppError::from)?)
+    .bind(serde_json::to_string(&allowed).map_err(AppError::from)?)
     .bind(t)
     .bind(&ip)
     .execute(&st.db)
@@ -126,7 +128,7 @@ pub async fn register(
         Json(json!({
             "client_id": client_id,
             "client_name": name,
-            "redirect_uris": req.redirect_uris,
+            "redirect_uris": allowed,
             "token_endpoint_auth_method": "none",
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
