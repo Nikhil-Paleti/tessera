@@ -2,10 +2,13 @@
 //! which win over it.
 
 use axum::http::StatusCode;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::config::Config;
-use crate::testing::{Reply, TestApp, add_passkey, get, post_form, post_json, send, sign_in};
+use crate::testing::{
+    OWNER_IP, Reply, TestApp, add_passkey, admin_request, confirm, get, post_form, post_json, send,
+    sign_in,
+};
 
 /// In the test settings' `TESSERA_OAUTH_REDIRECTS`.
 const FROM_SERVER: &str = "https://claude.ai/api/mcp/auth_callback";
@@ -167,4 +170,197 @@ async fn removing_an_app_stops_new_connections_at_once() {
     ];
     let existing = send(&app.verify, get("/verify/mcp", &headers)).await;
     assert_eq!(existing.status, StatusCode::OK);
+}
+
+/// A change from the admin page, with this confirmation cookie if there is one.
+async fn change(app: &TestApp, uri: &str, body: Value, cookie: Option<&str>) -> Reply {
+    let cookie = cookie.map(|c| [("cookie", c)]);
+    let headers = cookie.as_ref().map_or(&[][..], |c| c.as_slice());
+    let req = admin_request("POST", uri, Some(&body), OWNER_IP, headers);
+    send(&app.admin, req).await
+}
+
+/// The allowed apps in the admin page's data, as `(name, address)`.
+async fn listed(app: &TestApp) -> Vec<(String, String)> {
+    let req = admin_request("GET", "/api/overview", None, OWNER_IP, &[]);
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    send(&app.admin, req).await.json()["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (text(&a["name"]), text(&a["uri"])))
+        .collect()
+}
+
+fn pair(name: &str, uri: &str) -> (String, String) {
+    (name.to_owned(), uri.to_owned())
+}
+
+#[tokio::test]
+async fn the_owner_adds_and_removes_apps() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = confirm(&app, &mut key).await.unwrap();
+    assert_eq!(listed(&app).await, [pair("Claude", FROM_SERVER)]);
+
+    let body = json!({ "name": " Chat ", "uri": format!(" {OTHER}\n") });
+    let added = change(&app, "/api/apps", body, Some(&cookie)).await;
+    assert_eq!(added.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        listed(&app).await,
+        [pair("Claude", FROM_SERVER), pair("Chat", OTHER)]
+    );
+    assert_eq!(register(&app, OTHER).await.status, StatusCode::CREATED);
+
+    // Removing asks for no passkey, and works on the server's own too.
+    for uri in [FROM_SERVER, OTHER] {
+        let body = json!({ "uri": uri });
+        let removed = change(&app, "/api/apps/remove", body.clone(), None).await;
+        assert_eq!(removed.status, StatusCode::NO_CONTENT, "{uri}");
+        assert_eq!(register(&app, uri).await.status, StatusCode::BAD_REQUEST);
+        let again = change(&app, "/api/apps/remove", body, None).await;
+        assert_eq!(again.status, StatusCode::BAD_REQUEST, "{uri}");
+    }
+    assert!(listed(&app).await.is_empty());
+
+    // A removed one can come back, under the name it is given now.
+    let body = json!({ "name": "Claude on the web", "uri": FROM_SERVER });
+    let back = change(&app, "/api/apps", body, Some(&cookie)).await;
+    assert_eq!(back.status, StatusCode::NO_CONTENT);
+    assert_eq!(listed(&app).await, [pair("Claude on the web", FROM_SERVER)]);
+
+    let audit: Vec<(String, String)> =
+        sqlx::query_as("SELECT event, detail FROM audit WHERE event LIKE 'app_%' ORDER BY id")
+            .fetch_all(app.db())
+            .await
+            .unwrap();
+    let by = "(by owner@example.com)";
+    assert_eq!(
+        audit,
+        [
+            pair("app_allowed", &format!("Chat, {OTHER} {by}")),
+            pair("app_removed", &format!("Claude, {FROM_SERVER} {by}")),
+            pair("app_removed", &format!("Chat, {OTHER} {by}")),
+            pair(
+                "app_allowed",
+                &format!("Claude on the web, {FROM_SERVER} {by}")
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn adding_an_app_needs_a_fresh_passkey() {
+    let app = TestApp::new().await;
+    add_passkey(&app, "laptop").await;
+    let body = json!({ "name": "Chat", "uri": OTHER });
+    for cookie in [None, Some("__Host-tessera_admin_ok=forged")] {
+        let res = change(&app, "/api/apps", body.clone(), cookie).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        assert_eq!(res.json()["error"], "confirm_required");
+    }
+    assert_eq!(register(&app, OTHER).await.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn app_changes_must_come_from_the_admin_page() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = confirm(&app, &mut key).await.unwrap();
+    for (uri, body) in [
+        ("/api/apps", json!({ "name": "Chat", "uri": OTHER })),
+        ("/api/apps/remove", json!({ "uri": FROM_SERVER })),
+    ] {
+        for origin in ["https://evil.example", "https://auth.example.com", "null"] {
+            let headers = [("cookie", cookie.as_str())];
+            let mut req = admin_request("POST", uri, Some(&body), OWNER_IP, &headers);
+            req.headers_mut().insert("origin", origin.parse().unwrap());
+            let res = send(&app.admin, req).await;
+            assert_eq!(res.status, StatusCode::FORBIDDEN, "{uri} from {origin}");
+        }
+    }
+    assert_eq!(listed(&app).await, [pair("Claude", FROM_SERVER)]);
+}
+
+#[tokio::test]
+async fn only_full_https_addresses_can_be_added() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = confirm(&app, &mut key).await.unwrap();
+    let long = format!("https://chat.example/{}", "x".repeat(500));
+    for uri in [
+        "",
+        "chat.example/cb",
+        "http://chat.example/cb",
+        "http://127.0.0.1:9/cb",
+        "https://",
+        "https://chat.example/cb#x",
+        "https://me@chat.example/cb",
+        "https://chat.example/a b",
+        "https://chat.example/a\tb",
+        "https://ch\u{430}t.example/cb",
+        "javascript:alert(1)",
+        &long,
+        FROM_SERVER,
+    ] {
+        let body = json!({ "name": "Chat", "uri": uri });
+        let res = change(&app, "/api/apps", body, Some(&cookie)).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{uri}");
+    }
+    for name in ["", "  ", "a\u{0}b", &"x".repeat(65)] {
+        let body = json!({ "name": name, "uri": OTHER });
+        let res = change(&app, "/api/apps", body, Some(&cookie)).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{name:?}");
+    }
+    assert_eq!(listed(&app).await, [pair("Claude", FROM_SERVER)]);
+}
+
+#[tokio::test]
+async fn the_list_of_added_apps_is_capped() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = confirm(&app, &mut key).await.unwrap();
+    let add = async |n: usize| {
+        let body = json!({ "name": "Chat", "uri": format!("https://chat.example/{n}") });
+        change(&app, "/api/apps", body, Some(&cookie)).await.status
+    };
+    for n in 0..50 {
+        assert_eq!(add(n).await, StatusCode::NO_CONTENT, "{n}");
+    }
+    assert_eq!(add(50).await, StatusCode::BAD_REQUEST);
+    let body = json!({ "uri": "https://chat.example/0" });
+    change(&app, "/api/apps/remove", body, None).await;
+    assert_eq!(add(50).await, StatusCode::NO_CONTENT, "removing makes room");
+}
+
+/// Addresses that come from the server's setting have no name there.
+#[tokio::test]
+async fn the_servers_own_addresses_get_the_usual_names() {
+    let mut cfg = Config::for_tests();
+    let gemini =
+        "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-0000-example";
+    cfg.oauth_redirects = [
+        "https://claude.ai/api/mcp/auth_callback",
+        "https://claude.com/api/mcp/auth_callback",
+        "https://antigravity.google/oauth-callback",
+        "https://antigravity.google.com/oauth/callback",
+        gemini,
+        "https://chat.example/cb",
+        "https://chat.example/cb",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let app = TestApp::with(cfg).await;
+    let names: Vec<String> = listed(&app).await.into_iter().map(|(n, _)| n).collect();
+    assert_eq!(
+        names,
+        [
+            "Claude",
+            "Claude (claude.com)",
+            "Antigravity",
+            "Antigravity Remote Agents",
+            "Gemini",
+            "chat.example"
+        ]
+    );
 }

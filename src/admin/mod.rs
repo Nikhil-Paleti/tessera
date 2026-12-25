@@ -4,6 +4,7 @@
 //! login's devices; with it off, and always in local dev, any device that signed in
 //! to the admin site with a passkey in the last ten minutes.
 
+mod apps;
 mod confirm;
 mod identity;
 mod passkeys;
@@ -29,6 +30,7 @@ use webauthn_rs::prelude::Url;
 use crate::crypto::now;
 use crate::db;
 use crate::error::AppError;
+use crate::oauth::allowed::{self, AllowedApp};
 use crate::web::{self, SharedState, client_ip};
 use identity::Admin;
 
@@ -53,6 +55,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/api/passkeys/{id}", delete(passkeys::remove))
         .route("/api/tokens", post(tokens::create))
         .route("/api/tokens/{id}", delete(tokens::revoke))
+        .route("/api/apps", post(apps::add))
+        .route("/api/apps/remove", post(apps::remove))
         .route("/api/connections/{id}", delete(end_connection))
         .route("/api/sessions", delete(end_all_sessions))
         .route("/api/sessions/{id}", delete(end_session))
@@ -177,6 +181,8 @@ struct Overview {
     passkeys: Vec<PasskeyRow>,
     sessions: Vec<SessionRow>,
     tokens: Vec<TokenRow>,
+    /// Web apps that may ask to connect.
+    apps: Vec<AllowedApp>,
     connections: Vec<ConnectionRow>,
     audit: Vec<AuditRow>,
 }
@@ -202,6 +208,7 @@ async fn overview(
     )
     .fetch_all(&st.db)
     .await?;
+    let apps = allowed::list(&st.db, &st.cfg).await?;
     let connections = sqlx::query_as(
         "SELECT g.id, c.name AS client, g.resource, g.scope, g.created_at, g.last_used_at
          FROM oauth_grant g JOIN oauth_client c ON c.client_id = g.client_id
@@ -223,6 +230,7 @@ async fn overview(
         passkeys,
         sessions,
         tokens,
+        apps,
         connections,
         audit,
     }))

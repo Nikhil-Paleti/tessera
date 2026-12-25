@@ -220,7 +220,7 @@ pub async fn valid_redirect(st: &AppState, uri: &str) -> Result<bool, AppError> 
     let Ok(url) = Url::parse(uri) else {
         return Ok(false);
     };
-    if uri.len() > 512 || url.fragment().is_some() {
+    if uri.len() > allowed::MAX_LEN || url.fragment().is_some() {
         return Ok(false);
     }
     if st.cfg.oauth_loopback && is_loopback(&url) {

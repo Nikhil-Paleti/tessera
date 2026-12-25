@@ -423,11 +423,7 @@ impl Config {
         }
         for uri in &self.oauth_redirects {
             anyhow::ensure!(
-                Url::parse(uri).is_ok_and(|u| u.scheme() == "https"
-                    && u.host_str().is_some()
-                    && u.fragment().is_none()
-                    && u.username().is_empty()
-                    && u.password().is_none()),
+                is_web_callback(uri),
                 "TESSERA_OAUTH_REDIRECTS: {uri} must be a full https URL with no #fragment"
             );
         }
@@ -484,6 +480,17 @@ impl Config {
 fn is_localhost_name(host: &str) -> bool {
     host.strip_suffix(".localhost")
         .is_some_and(|name| !name.is_empty() && !name.starts_with('.') && !name.ends_with('.'))
+}
+
+/// A full `https` address a web app can take an OAuth answer at: no fragment, no login.
+pub fn is_web_callback(uri: &str) -> bool {
+    Url::parse(uri).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.host_str().is_some()
+            && u.fragment().is_none()
+            && u.username().is_empty()
+            && u.password().is_none()
+    })
 }
 
 /// Scheme, host and maybe a port: nothing a browser would treat as part of a page.
