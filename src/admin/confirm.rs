@@ -1,6 +1,6 @@
 //! Being on the owner's tailnet isn't enough to change who can get in: adding or
-//! removing a passkey and making a token also need a passkey, used within the last
-//! five minutes. Malware or a borrowed phone on the tailnet can't press a finger.
+//! removing a passkey, making a token and allowing a web app also need a passkey, used
+//! within the last five minutes. Malware or a borrowed phone on the tailnet can't press a finger.
 //!
 //! There is no exception for a database with no passkeys: the first one comes from a
 //! `tessera setup` link, made on the server.

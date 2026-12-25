@@ -152,7 +152,8 @@ pub struct Config {
     /// Cursor). Others could pose as a
     /// known agent on the consent page and collect codes. The default is Claude's web
     /// callbacks and Google Antigravity's (app and Remote Agents); set it to your own
-    /// list, or to an empty string for loopback clients only.
+    /// list, or to an empty string for loopback clients only. Apps added or removed on
+    /// the admin site win over this.
     #[arg(
         long,
         env = "TESSERA_OAUTH_REDIRECTS",

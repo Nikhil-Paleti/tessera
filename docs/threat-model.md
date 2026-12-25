@@ -15,12 +15,12 @@ one person, the devices that hold their passkeys, and the agents they allow.
 | Attacker | Can | tessera's answer |
 |---|---|---|
 | Anyone on the internet | Reach the login site, the OAuth endpoints and your apps through Caddy | Passkeys only: no password to guess, phish or reuse. WebAuthn checks the origin, so a look-alike site can't relay a sign-in. Unauthenticated routes are rate-limited per client (30 a minute) and pending ceremonies are capped. `/verify` isn't on any public site. |
-| A phishing page | Get you to open links or click buttons | Sign-in is bound to your domain by WebAuthn. Sign-in only returns to the login site or an app in `TESSERA_APPS`. The OAuth consent page names the client and its redirect, redirects are limited to a list (Claude's and Antigravity's by default) or loopback, and the page can't be framed. |
+| A phishing page | Get you to open links or click buttons | Sign-in is bound to your domain by WebAuthn. Sign-in only returns to the login site or an app in `TESSERA_APPS`. The OAuth consent page names the client and its redirect, redirects are limited to loopback or a list of exact addresses (Claude's and Antigravity's by default), which only you can add to, with a passkey, and the page can't be framed. |
 | Another site under your domain | Read or set cookies for the parent domain | Every cookie is host-only (`__Host-`): the login site's, and one per app. A cookie for one app doesn't open another. Cross-site and same-site writes from other sites are refused. |
 | Someone with a stolen token | Call one app with it | Tokens work for one app origin (scheme, host and port), `read` or `read-write`, at most 365 days, and are stored only as SHA-256 hashes. Revoking is instant. An OAuth refresh token used again more than 30 seconds after it was swapped revokes the whole connection (a second use within 30 seconds is two racing refreshes and is only refused). |
 | Someone with a stolen session cookie | Approve an OAuth connection for their own client | Allowing a connection needs a passkey used in the last ten minutes, not just a session. |
 | Anyone on the internet, admin site without Tailscale | Reach the admin site | Every request behind the page needs a passkey sign-in from the last 10 minutes (`HttpOnly`, `SameSite=Strict`, `__Host-` cookie, kept only in memory and checked against the passkey table each time). Sign-in is rate-limited. Changes need the `Origin` of the admin site. Signing out anywhere ends it. |
-| A device on your tailnet that isn't you, admin site on Tailscale | Reach the admin site | tessera asks `tailscale whois` who's calling and admits only `TESSERA_ADMIN_LOGIN`, never tagged devices or the server itself. Adding or removing a passkey and making a token need a passkey used in the last five minutes; revoking a token, ending a session and ending a connection don't, so you can always cut access quickly. |
+| A device on your tailnet that isn't you, admin site on Tailscale | Reach the admin site | tessera asks `tailscale whois` who's calling and admits only `TESSERA_ADMIN_LOGIN`, never tagged devices or the server itself. Adding or removing a passkey, making a token and adding an allowed app need a passkey used in the last five minutes; revoking a token, removing an allowed app, ending a session and ending a connection don't, so you can always cut access quickly. |
 | Another process on the server, not root | Talk to loopback ports | On Tailscale, the admin site needs the proxy key that only Caddy sends; without it, a passkey sign-in, the same as from outside. Apps must check the headers came through Caddy by listening on `127.0.0.1` only; see "Assumptions". |
 
 ## Assumptions
@@ -49,6 +49,10 @@ with client IPs. Back the file up like any credential store.
 
 ## Known limits
 
+- **A web app you allow is trusted with its address.** Whoever controls that return
+  address gets the code when you press Allow, so add only an address you copied from the
+  app itself. Addresses match exactly, with no wildcards: a shared host such as Google's
+  would otherwise let any of its users' apps in.
 - **One owner.** There are no accounts, so any passkey on the install is you.
 - **Sign-in hand-off codes** travel in a URL to `/.tessera/callback` and may land in
   Caddy's access log. Each works once, for one app, for 60 seconds, and only while the

@@ -22,7 +22,7 @@ the same name, except secrets). The deploy example keeps them in
 |---|---|---|
 | `TESSERA_APPS` | unset | Comma-separated origins, e.g. `https://notes.example.com,https://files.example.com`. The only sites a browser session opens, and the only places sign-in returns to. Each gets its own cookie, so they needn't share a domain. Agent tokens and MCP servers don't need to be listed. |
 | `TESSERA_MCP_RESOURCES` | unset | Comma-separated origins of MCP servers that OAuth clients may get tokens for, e.g. `https://mcp.example.com`. Other sites never accept OAuth tokens. |
-| `TESSERA_OAUTH_REDIRECTS` | Claude's and Google Antigravity's web callbacks | The only `https` redirect URIs an OAuth client may register. Any other could pose as a known agent on the consent page. Set your own comma-separated list, or an empty string to allow loopback clients only. |
+| `TESSERA_OAUTH_REDIRECTS` | Claude's and Google Antigravity's web callbacks | The only `https` redirect URIs an OAuth client may register. Any other could pose as a known agent on the consent page. Set your own comma-separated list, or an empty string to allow loopback clients only. This is where the admin site's "Allowed apps" starts: adding or removing an app there needs no restart and wins over this setting. |
 | `TESSERA_OAUTH_LOOPBACK` | `true` | Let OAuth clients redirect to this computer (`http://127.0.0.1:<port>`, `localhost`, `[::1]`), as Claude Code, Codex and Cursor do. Set `false` if only web agents connect. |
 
 ## Admin site
@@ -67,5 +67,6 @@ The error names the setting to fix.
 - OAuth access tokens last an hour; refresh tokens rotate on every use, and an OAuth
   grant unused for 90 days ends.
 - A sign-in hand-off code lasts 60 seconds; an enroll link 15 minutes.
-- Adding or removing a passkey, and making a token, need a passkey used in the last
-  five minutes.
+- Adding or removing a passkey, making a token and adding an allowed app need a passkey
+  used in the last five minutes.
+- At most 50 apps can be added under "Allowed apps", each address at most 512 characters.

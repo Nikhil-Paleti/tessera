@@ -168,10 +168,15 @@ mcp.example.com {
 
 List every MCP host in `TESSERA_MCP_RESOURCES`; OAuth tokens work on those hosts only.
 Add `https://mcp.example.com/mcp` as a connector in Claude; it will send you to
-tessera to sign in with your passkey and allow it. tessera asks for the passkey even if
-you're already signed in, unless you signed in within the last ten minutes, so a stolen
-session cookie can't approve a connection. Approved apps are listed, and can be
-disconnected, on the admin site.
+tessera to sign in with your passkey and allow it. Other web apps, such as ChatGPT or
+Gemini, first go under "Allowed apps" on the admin site, with the exact return address
+the app shows (a redirect URI or callback URL). One entry covers every MCP server you
+have, unless the app uses another address for each, as Gemini seems to.
+
+tessera asks for the passkey even if you're already signed in, unless you signed in
+within the last ten minutes, so a stolen session cookie can't approve a connection.
+Approved apps are listed, and can be disconnected, on the admin site. Removing an app
+under "Allowed apps" stops new connections at once and leaves the ones it has.
 
 Only click Allow on tessera's consent page right after you clicked Connect in Claude
 yourself. A link someone sends you leads to the same real page, and allowing it would
@@ -186,10 +191,11 @@ The admin site works one of two ways, set by `TESSERA_ADMIN_TAILSCALE`. With
 of your passkeys first. The sign-in lasts 10 minutes from the moment you make it,
 lives only in tessera's memory, and ends when you press Sign out, sign out of the login
 site (for example from an app), press "Sign out everywhere", or restart tessera.
-Because you just used a passkey, adding or removing passkeys and making tokens work
-straight away for 5 minutes, then ask for a passkey again. The admin site's page holds
-nothing of yours, so anyone may load it; every request behind it needs the sign-in.
-Sign-in is rate-limited like the login site's. Caddy needs no proxy key:
+Because you just used a passkey, adding or removing passkeys, making tokens and adding
+allowed apps work straight away for 5 minutes, then ask for a passkey again. The
+admin site's page holds nothing of yours, so anyone may load it; every request behind it
+needs the sign-in. Sign-in is rate-limited like the login site's. Caddy needs no proxy
+key:
 
 ```
 admin.example.com {
@@ -202,8 +208,9 @@ and tessera checks with `tailscale whois` that the caller is `TESSERA_ADMIN_LOGI
 It refuses the server's own node and tagged devices. Any other device signed in to
 Tailscale as you counts as you, so keep that login for devices you trust.
 
-Adding or removing a passkey and making a token also need a passkey, used within the
-last five minutes, so a device that is merely on your tailnet can't grant access.
+Adding or removing a passkey, making a token and adding an allowed app also need a
+passkey, used within the last five minutes, so a device that is merely on your tailnet
+can't grant access.
 There is no sign-in or Sign out button: being on the tailnet as you is the sign-in.
 
 Caddy proves a request came through it with a shared key; without it, any process on the
