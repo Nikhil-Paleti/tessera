@@ -13,7 +13,7 @@ use crate::crypto::now;
 use crate::db;
 use crate::error::AppError;
 use crate::tokens;
-use crate::web::{SharedState, client_ip};
+use crate::web::{SharedState, client_ip, valid_name};
 
 /// The longest an agent token may last.
 pub const MAX_DAYS: u16 = 365;
@@ -37,14 +37,8 @@ pub async fn create(
     Json(req): Json<CreateRequest>,
 ) -> Result<Json<Value>, AppError> {
     super::confirm::require(&st, &headers).await?;
-    let name = req.name.trim();
+    let name = valid_name(&req.name)?;
 
-    // The name goes into a response header, which can't hold control characters.
-    if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-        return Err(AppError::BadRequest(
-            "name must be 1 to 64 characters, without control characters",
-        ));
-    }
     let Some(app) = tokens::app_origin(&st.cfg, &req.app) else {
         return Err(AppError::BadRequest(if st.cfg.is_dev() {
             "app must be an address like http://notes.localhost:8080 or https://notes.example.com"

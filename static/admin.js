@@ -130,11 +130,8 @@ async function signIn() {
   requirePasskeys();
   setStatus("Waiting for your passkey…");
   const { id, options } = await postJSON("/api/signin/start", {});
-  const pk = options.publicKey;
-  pk.challenge = b64url.decode(pk.challenge);
-  decodeCredentialList(pk.allowCredentials);
-  const cred = await navigator.credentials.get({ publicKey: pk });
-  await postJSON("/api/signin/finish", { id, credential: credentialToJSON(cred) });
+  const credential = await passkey("get", options);
+  await postJSON("/api/signin/finish", { id, credential });
   setStatus("");
   await refresh();
 }
@@ -207,11 +204,8 @@ async function confirmWithPasskey() {
   requirePasskeys();
   setStatus("Confirm it's you with a passkey…");
   const { id, options } = await postJSON("/api/confirm/start", {});
-  const pk = options.publicKey;
-  pk.challenge = b64url.decode(pk.challenge);
-  decodeCredentialList(pk.allowCredentials);
-  const cred = await navigator.credentials.get({ publicKey: pk });
-  await postJSON("/api/confirm/finish", { id, credential: credentialToJSON(cred) });
+  const credential = await passkey("get", options);
+  await postJSON("/api/confirm/finish", { id, credential });
   setStatus("");
 }
 
@@ -250,13 +244,9 @@ async function addPasskey() {
   requirePasskeys();
   setStatus("Waiting for your device…");
   const { id, options } = await confirmed(() => postJSON("/api/passkeys/start", { name: $("name").value }));
-  const pk = options.publicKey;
-  pk.challenge = b64url.decode(pk.challenge);
-  pk.user.id = b64url.decode(pk.user.id);
-  decodeCredentialList(pk.excludeCredentials);
-  const cred = await navigator.credentials.create({ publicKey: pk });
+  const credential = await passkey("create", options);
   setStatus("Saving…");
-  await postJSON("/api/passkeys/finish", { id, credential: credentialToJSON(cred) });
+  await postJSON("/api/passkeys/finish", { id, credential });
   $("name").value = "";
   toggle("passkey-prompt", "passkey-form", false);
   setStatus("Passkey added.", false, 6);

@@ -44,8 +44,14 @@ function credentialToJSON(cred) {
   };
 }
 
-function decodeCredentialList(list) {
-  for (const c of list || []) c.id = b64url.decode(c.id);
+// Ask the browser to use a passkey ("get") or make one ("create"), with the server's
+// options. Returns what to send back.
+async function passkey(action, options) {
+  const pk = options.publicKey;
+  pk.challenge = b64url.decode(pk.challenge);
+  if (pk.user) pk.user.id = b64url.decode(pk.user.id);
+  for (const c of pk.allowCredentials ?? pk.excludeCredentials ?? []) c.id = b64url.decode(c.id);
+  return credentialToJSON(await navigator.credentials[action]({ publicKey: pk }));
 }
 
 let statusTimer;
@@ -73,12 +79,9 @@ async function login() {
   const next = new URLSearchParams(location.search).get("next");
   setStatus("Waiting for your passkey…");
   const { id, options } = await postJSON("/login/start", {});
-  const pk = options.publicKey;
-  pk.challenge = b64url.decode(pk.challenge);
-  decodeCredentialList(pk.allowCredentials);
-  const cred = await navigator.credentials.get({ publicKey: pk });
+  const credential = await passkey("get", options);
   setStatus("Checking…");
-  const { redirect } = await postJSON("/login/finish", { id, credential: credentialToJSON(cred), next });
+  const { redirect } = await postJSON("/login/finish", { id, credential, next });
   location.assign(redirect);
 }
 
@@ -96,13 +99,9 @@ async function enroll() {
   if (!enrollToken) throw new Error("This page needs the whole link that `tessera setup` printed.");
   setStatus("Waiting for your passkey…");
   const { id, options } = await postJSON("/enroll/start", { token: enrollToken });
-  const pk = options.publicKey;
-  pk.challenge = b64url.decode(pk.challenge);
-  pk.user.id = b64url.decode(pk.user.id);
-  decodeCredentialList(pk.excludeCredentials);
-  const cred = await navigator.credentials.create({ publicKey: pk });
+  const credential = await passkey("create", options);
   setStatus("Saving…");
-  await postJSON("/enroll/finish", { id, credential: credentialToJSON(cred) });
+  await postJSON("/enroll/finish", { id, credential });
   setStatus("");
   document.getElementById("enroll").closest("form").hidden = true;
   document.getElementById("done").hidden = false;

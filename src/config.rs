@@ -91,10 +91,6 @@ pub struct Config {
     )]
     pub origin: Url,
 
-    /// No longer used: every cookie is host-only now. Read only to warn that it's set.
-    #[arg(long, env = "TESSERA_COOKIE_DOMAIN", global = true, hide = true)]
-    pub cookie_domain: Option<String>,
-
     /// Address of the admin site. Caddy serves it on the Tailscale IP only.
     #[arg(
         long,
@@ -572,7 +568,6 @@ impl Config {
             db: "tessera.db".into(),
             rp_id: "example.com".into(),
             origin: origin.parse().unwrap(),
-            cookie_domain: None,
             admin_listen: "127.0.0.1:7002".parse().unwrap(),
             admin_origin: "https://admin.example.com".parse().unwrap(),
             admin_login: Some("owner@example.com".into()),

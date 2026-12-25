@@ -348,6 +348,18 @@ pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) -> String 
         .to_string()
 }
 
+/// `name` as the owner typed it for a passkey, token or app, without the space around it.
+/// A token's name goes into a response header, which can't hold control characters.
+pub fn valid_name(name: &str) -> Result<&str, AppError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+        return Err(AppError::BadRequest(
+            "name must be 1 to 64 characters, without control characters",
+        ));
+    }
+    Ok(name)
+}
+
 /// Is this a browser opening a page? API clients and scripts don't ask for HTML.
 pub fn wants_html(headers: &HeaderMap) -> bool {
     headers
