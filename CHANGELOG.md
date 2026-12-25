@@ -120,6 +120,8 @@
   no longer leaves it with none.
 - tessera forgets an AI app without a connection after a day, not after ten minutes, so
   an app you were slow to allow can still connect.
+- tessera accepts the admin proxy key the way some systemd versions hand it over, readable
+  by the service's group, and `tessera.service` says which lines to remove without a key.
 
 ### Upgrading
 
