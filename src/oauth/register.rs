@@ -14,6 +14,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sqlx::SqlitePool;
 use webauthn_rs::prelude::Url;
 
 use super::allowed;
@@ -26,8 +27,13 @@ const MAX_CLIENTS: i64 = 100;
 const MAX_REDIRECTS: usize = 10;
 const PER_IP_PER_HOUR: i64 = 10;
 const PER_NETWORK_PER_HOUR: i64 = 30;
-/// A client with no connection this long after registering is presumed abandoned.
+/// A client with no connection this long after registering no longer counts against its
+/// address: many people's MCP clients may share one (claude.ai's servers, say), and a
+/// stranger's junk registrations from there must not lock yours out for an hour.
 const UNUSED_SECS: i64 = 600;
+/// A client with no connection this long after registering is abandoned. Until then it
+/// can still connect, however slow its owner is to press Allow.
+const ABANDONED_SECS: i64 = 24 * 3600;
 /// Long enough to sign in and press Allow: a client this new is never made to make room.
 const NEW_SECS: i64 = 180;
 
@@ -76,29 +82,13 @@ pub async fn register(
     let raw_ip = client_ip(&st.cfg, &headers, peer);
     let ip = crate::pending::client_key(&raw_ip);
     let t = now();
-    // Abandoned clients go first, so they stop counting against their address: many
-    // people's MCP clients may share one address (claude.ai's servers, say), and a
-    // stranger's junk registrations from there must not lock yours out for an hour.
     drop_abandoned(st.as_ref(), t).await?;
-    let recent: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM oauth_client WHERE ip = ? AND created_at > ?")
-            .bind(&ip)
-            .bind(t - 3600)
-            .fetch_one(&st.db)
-            .await?;
+    let recent = registered(&st.db, &ip, t).await?;
     // Client keys of one /48 all start with its first three groups and a colon.
     let network = crate::pending::network_key(&raw_ip)
         .and_then(|n| n.strip_suffix(":/48").map(|p| format!("{p}%")));
     let in_network: i64 = match &network {
-        Some(prefix) => {
-            sqlx::query_scalar(
-                "SELECT COUNT(*) FROM oauth_client WHERE ip LIKE ? AND created_at > ?",
-            )
-            .bind(prefix)
-            .bind(t - 3600)
-            .fetch_one(&st.db)
-            .await?
-        }
+        Some(prefix) => registered(&st.db, prefix, t).await?,
         None => 0,
     };
     if recent >= PER_IP_PER_HOUR || in_network >= PER_NETWORK_PER_HOUR {
@@ -136,13 +126,26 @@ pub async fn register(
     ))
 }
 
-/// Clients with no connection this long after registering.
+/// How many clients of the last hour count against addresses like `ip` (a LIKE pattern).
+async fn registered(db: &SqlitePool, ip: &str, t: i64) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM oauth_client WHERE ip LIKE ? AND created_at > ?
+         AND (created_at >= ? OR client_id IN (SELECT client_id FROM oauth_grant))",
+    )
+    .bind(ip)
+    .bind(t - 3600)
+    .bind(t - UNUSED_SECS)
+    .fetch_one(db)
+    .await
+}
+
+/// Clients with no connection [`ABANDONED_SECS`] after registering.
 async fn drop_abandoned(st: &AppState, t: i64) -> Result<(), AppError> {
     sqlx::query(
         "DELETE FROM oauth_client WHERE created_at < ?
          AND client_id NOT IN (SELECT client_id FROM oauth_grant)",
     )
-    .bind(t - UNUSED_SECS)
+    .bind(t - ABANDONED_SECS)
     .execute(&st.db)
     .await?;
     Ok(())

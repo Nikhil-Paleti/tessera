@@ -118,6 +118,8 @@
   again. Before, only the latest one counted.
 - Connecting an AI app again replaces its old connection in one step, so an error halfway
   no longer leaves it with none.
+- tessera forgets an AI app without a connection after a day, not after ten minutes, so
+  an app you were slow to allow can still connect.
 
 ### Upgrading
 
