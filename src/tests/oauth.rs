@@ -614,6 +614,45 @@ async fn refresh_rotates_and_reuse_ends_the_connection() {
 }
 
 #[tokio::test]
+async fn a_failed_new_connection_keeps_the_old_one() {
+    let app = TestApp::new().await;
+    let (client_id, tokens) = connect(&app).await;
+    sqlx::raw_sql(
+        "CREATE TRIGGER full BEFORE INSERT ON oauth_grant BEGIN SELECT RAISE(ABORT, 'full'); END",
+    )
+    .execute(app.db())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO oauth_code
+         (code_hash, client_id, redirect_uri, code_challenge, resource, scope, expires_at)
+         VALUES (?, ?, ?, ?, 'https://mcp.example.com', 'read-write', ?)",
+    )
+    .bind(crate::crypto::hash_token("the-code"))
+    .bind(&client_id)
+    .bind(REDIRECT)
+    .bind(challenge())
+    .bind(crate::crypto::now() + 60)
+    .execute(app.db())
+    .await
+    .unwrap();
+    let res = swap(
+        &app,
+        &[
+            ("grant_type", "authorization_code"),
+            ("client_id", &client_id),
+            ("code", "the-code"),
+            ("code_verifier", VERIFIER),
+            ("redirect_uri", REDIRECT),
+        ],
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::INTERNAL_SERVER_ERROR);
+    let old = tokens["access_token"].as_str().unwrap();
+    assert_eq!(mcp(&app, old).await, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn no_scope_means_read_and_write() {
     let app = TestApp::new().await;
     let (_, tokens) = connect(&app).await;

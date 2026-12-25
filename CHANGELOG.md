@@ -116,6 +116,8 @@
   works from this version on; older ones still refuse to start and need the backup.
 - An AI app's connection now ends when any refresh token it has already swapped is used
   again. Before, only the latest one counted.
+- Connecting an AI app again replaces its old connection in one step, so an error halfway
+  no longer leaves it with none.
 
 ### Upgrading
 
