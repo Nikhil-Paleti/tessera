@@ -165,14 +165,6 @@ struct ConnectionRow {
     last_used_at: i64,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
-struct AuditRow {
-    at: i64,
-    event: String,
-    detail: Option<String>,
-    ip: Option<String>,
-}
-
 #[derive(Serialize)]
 struct Overview {
     me: String,
@@ -186,7 +178,7 @@ struct Overview {
     /// Apps on the owner's own computer connect without being listed.
     local_apps: bool,
     connections: Vec<ConnectionRow>,
-    audit: Vec<AuditRow>,
+    audit: Vec<db::AuditRow>,
 }
 
 async fn overview(
@@ -218,9 +210,7 @@ async fn overview(
     )
     .fetch_all(&st.db)
     .await?;
-    let audit = sqlx::query_as("SELECT at, event, detail, ip FROM audit ORDER BY id DESC LIMIT 50")
-        .fetch_all(&st.db)
-        .await?;
+    let audit = db::recent_events(&st.db).await?;
     let via = if st.cfg.admin_via_tailscale() {
         "tailscale"
     } else {

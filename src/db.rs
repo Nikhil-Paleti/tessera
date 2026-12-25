@@ -138,17 +138,6 @@ pub async fn record_passkey_use(
     Ok(())
 }
 
-/// Best effort: an audit write failing must not break a login.
-/// Failures anyone can cause (a bad sign-in) keep only their newest rows, so they can
-/// neither fill the disk nor push the owner's own history out of the log.
-const FAILURES_KEPT: i64 = 1_000;
-const FAILURES: [&str; 3] = ["login_failed", "confirm_failed", "enroll_link_refused"];
-/// Keeps the newest `FAILURES_KEPT` rows of `FAILURES` (the same list, spelled out).
-const TRIM_FAILURES: &str = "DELETE FROM audit
-    WHERE event IN ('login_failed', 'confirm_failed', 'enroll_link_refused') AND id <
-    (SELECT id FROM audit WHERE event IN ('login_failed', 'confirm_failed', 'enroll_link_refused')
-     ORDER BY id DESC LIMIT 1 OFFSET ?)";
-
 /// The WebAuthn user handle for this install's passkeys. tessera has one user, so it
 /// is one value, picked at random the first time it is needed (installs from before
 /// this was random keep the handle their passkeys were made with; see migration 0011).
@@ -164,6 +153,54 @@ pub async fn user_handle(db: &SqlitePool) -> Result<Uuid, AppError> {
     Uuid::parse_str(&value).map_err(|e| AppError::Internal(format!("stored user handle: {e}")))
 }
 
+/// Failures anyone can cause, such as a bad sign-in: events named `…_failed` or
+/// `…_refused`.
+fn is_failure(event: &str) -> bool {
+    event.ends_with("_failed") || event.ends_with("_refused")
+}
+
+/// [`is_failure`] in SQL.
+macro_rules! failure {
+    () => {
+        "(event GLOB '*_failed' OR event GLOB '*_refused')"
+    };
+}
+
+/// Only the newest failures are kept, so a stranger can neither fill the disk nor push
+/// the owner's own history out of the log.
+const FAILURES_KEPT: i64 = 1_000;
+const TRIM_FAILURES: &str = concat!(
+    "DELETE FROM audit WHERE ",
+    failure!(),
+    " AND id < (SELECT id FROM audit WHERE ",
+    failure!(),
+    " ORDER BY id DESC LIMIT 1 OFFSET ?)"
+);
+
+/// What the admin page lists, newest first. Failures have a few places of their own, so
+/// they can't push the owner's sign-ins and changes off the page.
+const RECENT: &str = concat!(
+    "SELECT at, event, detail, ip FROM audit WHERE id IN (SELECT id FROM audit WHERE NOT ",
+    failure!(),
+    " ORDER BY id DESC LIMIT 40) OR id IN (SELECT id FROM audit WHERE ",
+    failure!(),
+    " ORDER BY id DESC LIMIT 10) ORDER BY id DESC"
+);
+
+#[derive(serde::Serialize, sqlx::FromRow)]
+pub struct AuditRow {
+    pub at: i64,
+    pub event: String,
+    pub detail: Option<String>,
+    pub ip: Option<String>,
+}
+
+/// The latest events, for the admin page.
+pub async fn recent_events(db: &SqlitePool) -> Result<Vec<AuditRow>, AppError> {
+    Ok(sqlx::query_as(RECENT).fetch_all(db).await?)
+}
+
+/// Best effort: an audit write failing must not break a login.
 pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Option<&str>) {
     let mut res = sqlx::query("INSERT INTO audit (at, event, detail, ip) VALUES (?, ?, ?, ?)")
         .bind(now())
@@ -172,7 +209,7 @@ pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Optio
         .bind(ip)
         .execute(db)
         .await;
-    if res.is_ok() && FAILURES.contains(&event) {
+    if res.is_ok() && is_failure(event) {
         res = sqlx::query(TRIM_FAILURES)
             .bind(FAILURES_KEPT - 1)
             .execute(db)
@@ -188,23 +225,17 @@ pub async fn audit(db: &SqlitePool, event: &str, detail: Option<&str>, ip: Optio
 mod audit_tests {
     use super::*;
 
-    #[test]
-    fn the_failure_list_and_its_sql_agree() {
-        for event in FAILURES {
-            assert_eq!(
-                TRIM_FAILURES.matches(&format!("'{event}'")).count(),
-                2,
-                "{event}"
-            );
-        }
-        assert_eq!(TRIM_FAILURES.matches('\'').count(), FAILURES.len() * 4);
-    }
-
     #[tokio::test]
     async fn failures_anyone_can_cause_keep_only_the_newest() {
         let app = crate::testing::TestApp::new().await;
         audit(app.db(), "login", Some("laptop"), None).await;
-        for event in FAILURES.iter().cycle().take(FAILURES_KEPT as usize + 50) {
+        let failures = [
+            "login_failed",
+            "confirm_failed",
+            "admin_sign_in_failed",
+            "enroll_link_refused",
+        ];
+        for event in failures.iter().cycle().take(FAILURES_KEPT as usize + 50) {
             audit(app.db(), event, None, Some("203.0.113.9")).await;
         }
         let (failures, logins): (i64, i64) =
@@ -214,6 +245,10 @@ mod audit_tests {
                 .unwrap();
         assert_eq!(failures, FAILURES_KEPT);
         assert_eq!(logins, 1);
+        // However many there are, the owner's own events stay on the page.
+        let shown = recent_events(app.db()).await.unwrap();
+        assert_eq!(shown.len(), 11);
+        assert_eq!(shown[10].event, "login");
     }
 }
 
