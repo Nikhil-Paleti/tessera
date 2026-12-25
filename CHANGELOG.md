@@ -114,6 +114,8 @@
   your app, so an app always gets all four. Needs an edit to your Caddyfile, see below.
 - You can go back to an older tessera after an upgrade that changed the database. This
   works from this version on; older ones still refuse to start and need the backup.
+- An AI app's connection now ends when any refresh token it has already swapped is used
+  again. Before, only the latest one counted.
 
 ### Upgrading
 
