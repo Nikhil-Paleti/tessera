@@ -107,6 +107,9 @@
   yours. A security key that can't sign in on the login site can't sign in here either.
 - Removing a passkey ends what it was signed in to on the admin site for good, also when
   you add another passkey straight away.
+- "Activity" on the admin page always has room for your own sign-ins and changes. Failed
+  tries by others take at most ten of its lines. Failed admin sign-ins now also count
+  towards the 1,000 failures tessera keeps.
 
 ### Upgrading
 
