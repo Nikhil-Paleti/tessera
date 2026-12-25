@@ -869,12 +869,26 @@ async fn abandoned_registrations_stop_counting_against_an_address() {
         register_from(&app, "198.51.100.4").await,
         StatusCode::TOO_MANY_REQUESTS
     );
-    // Ten minutes on, nobody connected with them: they're gone, and so is the block.
+    // Ten minutes on, nobody connected with them: the block is gone, but they still can.
     age_clients(&app, 601).await;
     assert_eq!(
         register_from(&app, "198.51.100.4").await,
         StatusCode::CREATED
     );
+    let clients = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM oauth_client")
+            .fetch_one(app.db())
+            .await
+            .unwrap()
+    };
+    assert_eq!(clients().await, 11);
+    // A day on, they're gone.
+    age_clients(&app, 24 * 3600 + 1).await;
+    assert_eq!(
+        register_from(&app, "198.51.100.4").await,
+        StatusCode::CREATED
+    );
+    assert_eq!(clients().await, 1);
 }
 
 #[tokio::test]
