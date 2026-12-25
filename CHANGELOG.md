@@ -112,6 +112,8 @@
   towards the 1,000 failures tessera keeps.
 - The example Caddy setup sets tessera's headers again just before a request leaves for
   your app, so an app always gets all four. Needs an edit to your Caddyfile, see below.
+- You can go back to an older tessera after an upgrade that changed the database. This
+  works from this version on; older ones still refuse to start and need the backup.
 
 ### Upgrading
 

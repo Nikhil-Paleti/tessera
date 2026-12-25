@@ -20,7 +20,11 @@ pub async fn open(path: &Path, create: bool) -> anyhow::Result<SqlitePool> {
         .max_connections(4)
         .connect_with(opts)
         .await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    // A newer tessera may have added to this database before the owner went back to this
+    // one. Migrations only ever add (see CONTRIBUTING.md), so what this version needs is
+    // still there.
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.set_ignore_missing(true).run(&pool).await?;
     restrict_permissions(path);
     Ok(pool)
 }
@@ -255,6 +259,26 @@ mod audit_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
+
+    /// Going back to an older binary after an upgrade must not lock the owner out.
+    #[tokio::test]
+    async fn opens_a_database_a_newer_tessera_has_used() {
+        let dir = std::env::temp_dir().join(format!("tessera-{}", crate::crypto::random_token()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("t.db");
+        let db = super::open(&path, true).await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE from_the_future (id INTEGER PRIMARY KEY);
+             INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+             VALUES (9999, 'from the future', TRUE, x'00', 0);",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        db.close().await;
+        super::open(&path, false).await.unwrap().close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[tokio::test]
     async fn token_expiry_cap_migration() {

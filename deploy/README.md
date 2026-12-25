@@ -95,3 +95,7 @@ whois` who is calling. Limit the server to your own devices with the access rule
 Back up `/var/lib/tessera/tessera.db` first (`sqlite3 tessera.db ".backup
 tessera.db.bak"` while it runs is safe), install the new binary, restart tessera.
 Database changes run on start. Read the CHANGELOG for any step a release needs.
+
+To go back, put the old binary in place and restart tessera: it works with the newer
+database. Versions from before Dec 25, 2026 don't, if an upgrade since then changed the
+database; for those, stop tessera and restore the backup as well.
