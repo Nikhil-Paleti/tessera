@@ -140,7 +140,8 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
     let (access, refresh) = (new_token(ACCESS_PREFIX), new_token(REFRESH_PREFIX));
     let t = now();
     // A new approval replaces the client's old one for this server; idle and
-    // year-old ones go too.
+    // year-old ones go too. In one step, so a failure can't leave the client with neither.
+    let mut tx = st.db.begin().await?;
     sqlx::query(
         "DELETE FROM oauth_grant
          WHERE (client_id = ? AND resource = ?) OR last_used_at <= ? OR created_at <= ?",
@@ -149,7 +150,7 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
     .bind(&resource)
     .bind(t - IDLE_SECS)
     .bind(t - MAX_GRANT_SECS)
-    .execute(&st.db)
+    .execute(&mut *tx)
     .await?;
     sqlx::query(
         "INSERT INTO oauth_grant
@@ -165,8 +166,9 @@ async fn from_code(st: &SharedState, req: &TokenRequest, ip: &str) -> Result<Res
     .bind(t)
     .bind(t)
     .bind(hash_token(code))
-    .execute(&st.db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(issued(&access, &refresh, &scope))
 }
 
