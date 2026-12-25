@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::config::Config;
 use crate::testing::{
     Reply, SoftPasskey, TestApp, add_passkey, follow_callback, get, open_app, post_json, send,
-    sign_in, sign_in_to_app,
+    sign_in, sign_in_to_app, sign_in_with,
 };
 
 /// Caddy asking about a browser request to `app.example.com`.
@@ -245,6 +245,64 @@ async fn signing_out_ends_app_cookies() {
     assert_eq!(
         follow_callback(&app, &link).await.status,
         StatusCode::FORBIDDEN
+    );
+}
+
+/// Signing in again in the same browser, as the consent page asks for, leaves one session.
+/// The apps stay open through it, and signing out ends them.
+#[tokio::test]
+async fn signing_in_again_leaves_nothing_behind() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, first) = sign_in(&app, &mut key, None).await;
+    let first = first.unwrap();
+    let cookie = open_app(&app, &first, "https://app.example.com/")
+        .await
+        .unwrap();
+    // Another browser of the owner's, which none of this may touch.
+    let elsewhere = sign_in_to_app(&app, &mut key).await;
+
+    let (_, second) = sign_in_with(&app, &mut key, None, &[("cookie", &first)]).await;
+    let second = second.unwrap();
+    let old = send(&app.login, get("/", &[("cookie", &first)])).await;
+    assert_eq!(old.header("location"), Some("/login"));
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::OK
+    );
+
+    send(
+        &app.login,
+        post_json(
+            "/logout",
+            &json!({}),
+            &[("cookie", &second), ("origin", "https://auth.example.com")],
+        ),
+    )
+    .await;
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        verify(&app, Some(&elsewhere), &[]).await.status,
+        StatusCode::OK
+    );
+}
+
+/// Signing in again can't keep one app cookie going for ever.
+#[tokio::test]
+async fn app_cookies_end_after_ninety_days() {
+    let app = TestApp::new().await;
+    let mut key = add_passkey(&app, "laptop").await;
+    let cookie = sign_in_to_app(&app, &mut key).await;
+    sqlx::query("UPDATE app_session SET created_at = created_at - 90 * 24 * 3600")
+        .execute(app.db())
+        .await
+        .unwrap();
+    assert_eq!(
+        verify(&app, Some(&cookie), &[]).await.status,
+        StatusCode::UNAUTHORIZED
     );
 }
 

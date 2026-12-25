@@ -129,7 +129,8 @@ pub async fn finish(
     let changed = stored.passkey.update_credential(&result) == Some(true);
     db::record_passkey_use(&st.db, stored.id, changed.then_some(&stored.passkey)).await?;
 
-    let token = session::create(&st.db, stored.id, user_agent(&headers)).await?;
+    let old = session::current(&st.db, &st.cfg, &headers).await?;
+    let token = session::create(&st.db, stored.id, user_agent(&headers), old.as_ref()).await?;
     db::audit(&st.db, "login", Some(&stored.name), Some(&ip)).await;
     let redirect = return_to(&st, &hash_token(&token), req.next.as_deref()).await?;
 
