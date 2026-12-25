@@ -28,20 +28,20 @@ pub const DEV_COOKIE: &str = "tessera_admin";
 pub const VALID: Duration = Duration::from_mins(10);
 
 /// Admin sign-ins from the last ten minutes, by hash of their cookie value, with the
-/// passkey that made each one.
-pub struct AdminSessions(Mutex<HashMap<String, (Instant, i64)>>);
+/// credential ID of the passkey that made each one.
+pub struct AdminSessions(Mutex<HashMap<String, (Instant, String)>>);
 
 impl AdminSessions {
     pub fn new() -> Self {
         Self(Mutex::new(HashMap::new()))
     }
 
-    /// A new sign-in by `passkey_id`; returns the cookie value.
-    pub fn grant(&self, passkey_id: i64) -> String {
+    /// A new sign-in by the passkey `cred_id`; returns the cookie value.
+    pub fn grant(&self, cred_id: String) -> String {
         let token = random_token();
         let mut all = self.0.lock().expect("admin session lock poisoned");
         all.retain(|_, (at, _)| at.elapsed() < VALID);
-        all.insert(hash_token(&token), (Instant::now(), passkey_id));
+        all.insert(hash_token(&token), (Instant::now(), cred_id));
         token
     }
 
@@ -59,11 +59,11 @@ impl AdminSessions {
     }
 
     /// The passkey behind this sign-in, if it is under ten minutes old.
-    fn holds(&self, token: &str) -> Option<i64> {
+    fn holds(&self, token: &str) -> Option<String> {
         let all = self.0.lock().expect("admin session lock poisoned");
         all.get(&hash_token(token))
             .filter(|(at, _)| at.elapsed() < VALID)
-            .map(|(_, passkey_id)| *passkey_id)
+            .map(|(_, cred_id)| cred_id.clone())
     }
 }
 
@@ -79,14 +79,11 @@ pub fn cookie_name(st: &SharedState) -> &'static str {
 /// sign-in is fresh and the passkey still exists. Removing a passkey from the server's
 /// shell can't reach this process's memory, so the database is asked every time.
 pub async fn signed_in(st: &SharedState, headers: &HeaderMap) -> Result<Option<String>, AppError> {
-    let ids: Vec<i64> = super::confirm::cookies(headers, cookie_name(st))
+    let cred_ids: Vec<String> = super::confirm::cookies(headers, cookie_name(st))
         .filter_map(|t| st.admin_sessions.holds(t))
         .collect();
-    for id in ids {
-        let name: Option<String> = sqlx::query_scalar("SELECT name FROM passkey WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&st.db)
-            .await?;
+    for cred_id in cred_ids {
+        let name = db::passkey_name(&st.db, &cred_id).await?;
         if name.is_some() {
             return Ok(name);
         }
@@ -120,7 +117,7 @@ pub async fn finish(
     Json(req): Json<FinishRequest>,
 ) -> Result<Response, AppError> {
     let ip = client_ip(&st.cfg, &headers, peer);
-    let db::StoredPasskey { id, name, .. } = login::check(
+    let stored = login::check(
         &st,
         &st.admin_webauthn,
         &st.admin_logins,
@@ -130,18 +127,21 @@ pub async fn finish(
         &ip,
     )
     .await?;
-    db::audit(&st.db, "admin_signed_in", Some(&name), Some(&ip)).await;
+    db::audit(&st.db, "admin_signed_in", Some(&stored.name), Some(&ip)).await;
     let session = format!(
         "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{}",
         cookie_name(&st),
-        st.admin_sessions.grant(id),
+        st.admin_sessions.grant(stored.cred_id()),
         VALID.as_secs(),
         confirm::secure(&st)
     );
     Ok((
         AppendHeaders([
             (header::SET_COOKIE, session),
-            (header::SET_COOKIE, confirm::grant_cookie(&st, id)),
+            (
+                header::SET_COOKIE,
+                confirm::grant_cookie(&st, stored.cred_id()),
+            ),
         ]),
         Json(json!({ "ok": true })),
     )
@@ -185,12 +185,12 @@ mod tests {
     #[test]
     fn sign_ins_are_remembered_by_token_until_ended() {
         let s = AdminSessions::new();
-        let token = s.grant(3);
-        assert_eq!(s.holds(&token), Some(3));
+        let token = s.grant("a".into());
+        assert_eq!(s.holds(&token), Some("a".into()));
         assert_eq!(s.holds("forged"), None);
         s.end(&token);
         assert_eq!(s.holds(&token), None);
-        let other = s.grant(4);
+        let other = s.grant("b".into());
         s.clear();
         assert_eq!(s.holds(&other), None);
     }

@@ -105,6 +105,8 @@
 - With `TESSERA_ADMIN_TAILSCALE=off`, the admin site's sign-in works like the login
   site's: it says nothing about your passkeys, and other people's requests can't interrupt
   yours. A security key that can't sign in on the login site can't sign in here either.
+- Removing a passkey ends what it was signed in to on the admin site for good, also when
+  you add another passkey straight away.
 
 ### Upgrading
 

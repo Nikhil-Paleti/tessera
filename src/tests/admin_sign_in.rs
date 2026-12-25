@@ -209,6 +209,25 @@ async fn other_visitors_cannot_interrupt_a_sign_in() {
     assert_eq!(finish.status, StatusCode::OK);
 }
 
+/// SQLite gives a removed passkey's row number to the next one. Neither its sign-in nor its
+/// confirmation may come back with it.
+#[tokio::test]
+async fn a_new_passkey_does_not_revive_a_removed_ones_sign_in() {
+    let app = TestApp::with(off()).await;
+    add_passkey(&app, "laptop").await;
+    let mut phone = add_passkey(&app, "phone").await;
+    let cookie = admin_sign_in(&app, &mut phone, PHONE_IP).await.unwrap();
+    sqlx::query("DELETE FROM passkey WHERE name = 'phone'")
+        .execute(app.db())
+        .await
+        .unwrap();
+    add_passkey(&app, "new phone").await;
+    assert_eq!(
+        overview(&app, &cookie, PHONE_IP).await,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
 #[tokio::test]
 async fn signing_out_of_the_admin_site_ends_the_sign_in() {
     let app = TestApp::with(off()).await;

@@ -29,19 +29,19 @@ const DEV_COOKIE: &str = "tessera_admin_ok";
 const VALID: Duration = Duration::from_mins(5);
 
 /// Confirmations given in the last five minutes, by hash of their cookie value, with
-/// the passkey that gave each one.
-pub struct Confirmations(Mutex<HashMap<String, (Instant, i64)>>);
+/// the credential ID of the passkey that gave each one.
+pub struct Confirmations(Mutex<HashMap<String, (Instant, String)>>);
 
 impl Confirmations {
     pub fn new() -> Self {
         Self(Mutex::new(HashMap::new()))
     }
 
-    fn grant(&self, passkey_id: i64) -> String {
+    fn grant(&self, cred_id: String) -> String {
         let token = random_token();
         let mut ok = self.0.lock().expect("confirm lock poisoned");
         ok.retain(|_, (at, _)| at.elapsed() < VALID);
-        ok.insert(hash_token(&token), (Instant::now(), passkey_id));
+        ok.insert(hash_token(&token), (Instant::now(), cred_id));
         token
     }
 
@@ -59,11 +59,11 @@ impl Confirmations {
     }
 
     /// The passkey behind this confirmation, if it is still fresh.
-    fn holds(&self, token: &str) -> Option<i64> {
+    fn holds(&self, token: &str) -> Option<String> {
         let ok = self.0.lock().expect("confirm lock poisoned");
         ok.get(&hash_token(token))
             .filter(|(at, _)| at.elapsed() < VALID)
-            .map(|(_, passkey_id)| *passkey_id)
+            .map(|(_, cred_id)| cred_id.clone())
     }
 }
 
@@ -85,15 +85,11 @@ pub async fn require(st: &SharedState, headers: &HeaderMap) -> Result<(), AppErr
 /// matters when the passkey is removed from the server's shell, which can't reach
 /// this process's memory.
 async fn confirmed(st: &SharedState, headers: &HeaderMap) -> Result<bool, AppError> {
-    let ids: Vec<i64> = cookies(headers, cookie_name(st))
+    let cred_ids: Vec<String> = cookies(headers, cookie_name(st))
         .filter_map(|t| st.confirmations.holds(t))
         .collect();
-    for id in ids {
-        let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM passkey WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&st.db)
-            .await?;
-        if exists.is_some() {
+    for cred_id in cred_ids {
+        if db::passkey_name(&st.db, &cred_id).await?.is_some() {
             return Ok(true);
         }
     }
@@ -166,18 +162,18 @@ pub async fn finish(
     db::record_passkey_use(&st.db, stored.id, changed.then_some(&stored.passkey)).await?;
     db::audit(&st.db, "admin_confirmed", Some(&stored.name), Some(&ip)).await;
     Ok((
-        [(header::SET_COOKIE, grant_cookie(&st, stored.id))],
+        [(header::SET_COOKIE, grant_cookie(&st, stored.cred_id()))],
         Json(json!({ "ok": true })),
     )
         .into_response())
 }
 
-/// A `Set-Cookie` value allowing changes for five minutes, for `passkey_id`.
-pub(super) fn grant_cookie(st: &SharedState, passkey_id: i64) -> String {
+/// A `Set-Cookie` value allowing changes for five minutes, for the passkey `cred_id`.
+pub(super) fn grant_cookie(st: &SharedState, cred_id: String) -> String {
     format!(
         "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{}",
         cookie_name(st),
-        st.confirmations.grant(passkey_id),
+        st.confirmations.grant(cred_id),
         VALID.as_secs(),
         secure(st)
     )
@@ -222,8 +218,8 @@ mod tests {
     #[test]
     fn confirmations_are_remembered_by_token() {
         let c = Confirmations::new();
-        let token = c.grant(7);
-        assert_eq!(c.holds(&token), Some(7));
+        let token = c.grant("key".into());
+        assert_eq!(c.holds(&token), Some("key".into()));
         assert_eq!(c.holds("forged"), None);
         c.clear();
         assert_eq!(c.holds(&token), None);
