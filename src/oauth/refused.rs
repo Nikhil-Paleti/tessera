@@ -1,6 +1,5 @@
 //! Log lines for return addresses `/oauth/register` refuses, so the owner can see in
-//! `journalctl -u tessera` what an app asked for and add it to
-//! `TESSERA_OAUTH_REDIRECTS`.
+//! `journalctl -u tessera` what an app asked for and allow it on the admin site.
 //!
 //! Anyone can post there, so a logged address is a stranger's text: ASCII only, with
 //! everything else escaped, cut short, and without the parts that could hold a secret.
@@ -81,7 +80,7 @@ fn address_line(uri: &str) -> String {
     shown.truncate(MAX_CHARS);
     let cut = if long || !cut.is_empty() { "..." } else { "" };
     format!(
-        "OAuth registration: return address \"{user}{shown}{cut}\" isn't allowed (TESSERA_OAUTH_REDIRECTS lists those that are)"
+        "OAuth registration: return address \"{user}{shown}{cut}\" isn't allowed (the admin site lists those that are, under Allowed apps)"
     )
 }
 

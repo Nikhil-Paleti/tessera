@@ -21,7 +21,12 @@
 - A guide for running tessera on one machine with no DNS names:
   [docs/one-machine.md](docs/one-machine.md).
 - When an app asks for a return address tessera doesn't allow, `journalctl -u tessera`
-  now shows the address, so you can see what to add to `TESSERA_OAUTH_REDIRECTS`.
+  now shows the address, so you can see what to add under "Allowed apps".
+- The admin page lists the AI apps on the web that may connect, under "Allowed apps". You
+  add one with its name, its exact return address and your passkey, or remove one, with no
+  restart. The addresses in `TESSERA_OAUTH_REDIRECTS` are in the list too, and removing one
+  there wins over the setting. An app you remove keeps its connections until you end them
+  under "Connected apps".
 
 ### Changed
 

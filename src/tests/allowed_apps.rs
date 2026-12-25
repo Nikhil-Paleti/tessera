@@ -364,3 +364,14 @@ async fn the_servers_own_addresses_get_the_usual_names() {
         ]
     );
 }
+
+#[tokio::test]
+async fn the_page_knows_if_local_apps_can_connect() {
+    for loopback in [true, false] {
+        let mut cfg = Config::for_tests();
+        cfg.oauth_loopback = loopback;
+        let app = TestApp::with(cfg).await;
+        let req = admin_request("GET", "/api/overview", None, OWNER_IP, &[]);
+        assert_eq!(send(&app.admin, req).await.json()["local_apps"], loopback);
+    }
+}

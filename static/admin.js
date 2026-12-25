@@ -39,6 +39,8 @@ const EVENTS = {
   passkey_removed: "Passkey removed",
   token_created: "Token made",
   token_revoked: "Token revoked",
+  app_allowed: "App allowed",
+  app_removed: "App removed",
   connection_allowed: "App connected",
   connection_revoked: "App disconnected",
   admin_confirmed: "Confirmed with passkey",
@@ -175,10 +177,18 @@ async function refresh() {
     )));
   $("token-prompt-text").textContent = data.tokens.length ? "Make another for a different agent or app." : "No tokens yet.";
 
+  $("local-apps").hidden = !data.local_apps;
+  fill("apps", data.apps.map((a) =>
+    row(
+      a.name,
+      a.uri.replace(/^https:\/\//, ""),
+      quiet("Remove", `Remove "${a.name}"?`, "It can't make new connections. To end one it has now, use Connected apps.", () => postJSON("/api/apps/remove", { uri: a.uri })),
+    )), "No apps yet, so none on the web can connect.");
+
   fill("connections", data.connections.map((c) =>
     row(
       c.client,
-      `${c.resource.replace(/^https?:\/\//, "")} · ${c.scope === "read" ? "read only" : "read & write"} · allowed ${date(c.created_at)} · used ${ago(c.last_used_at)}`,
+      `${c.resource.replace(/^https?:\/\//, "")} · ${c.scope === "read" ? "read only" : "read & write"} · approved ${date(c.created_at)} · used ${ago(c.last_used_at)}`,
       quiet("Disconnect", `Disconnect "${c.client}"?`, `It can't use ${c.resource} until you allow it again.`, () => send("DELETE", `/api/connections/${c.id}`)),
     )), "Nothing connected yet.");
 
@@ -270,6 +280,15 @@ async function createToken() {
   await refresh();
 }
 
+async function addApp() {
+  const name = $("app-name").value;
+  await confirmed(() => postJSON("/api/apps", { name, uri: $("app-uri").value }));
+  $("app-form").reset();
+  toggle("app-prompt", "app-form", false);
+  setStatus(`${name} can connect now.`, false, 6);
+  await refresh();
+}
+
 $("passkey-open").addEventListener("click", () => toggle("passkey-prompt", "passkey-form", true));
 $("passkey-cancel").addEventListener("click", () => toggle("passkey-prompt", "passkey-form", false));
 $("token-open").addEventListener("click", () => {
@@ -281,6 +300,8 @@ $("new-token-copy").addEventListener("click", async (event) => {
   await navigator.clipboard.writeText($("new-token-value").textContent);
   event.target.textContent = "Copied";
 });
+$("app-open").addEventListener("click", () => toggle("app-prompt", "app-form", true));
+$("app-cancel").addEventListener("click", () => toggle("app-prompt", "app-form", false));
 $("signout").addEventListener("click", () => signOut().catch(failed));
 $("end-all").addEventListener("click", () =>
   confirmThen("Sign out every browser?", "This one too. You'll need a passkey to get back in.", "Sign out all", () => send("DELETE", "/api/sessions")));
@@ -292,6 +313,7 @@ const guarded = (action) => () => action().catch((err) => {
 wire("signin-go", signIn);
 wire("add", guarded(addPasskey));
 wire("token-create", guarded(createToken));
+wire("app-add", guarded(addApp));
 refresh().catch((err) => {
   if (err.message === "sign_in_required") showSignIn(true);
   else setStatus(explain(err), true);

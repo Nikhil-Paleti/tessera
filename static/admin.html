@@ -100,7 +100,27 @@
     </section>
 
     <section class="sec">
-      <div><h2>Connected apps</h2><p class="note">MCP clients, like Claude, that you allowed.</p></div>
+      <div><h2>Allowed apps</h2><p class="note">AI apps that may ask to connect. One list covers all your sites, and you still approve each app for each site.<span id="local-apps"> Apps on your own computer, like Claude Code, don't need to be here.</span></p></div>
+      <div class="card">
+        <div class="list" id="apps"></div>
+        <div class="row stack" id="app-prompt">
+          <div class="grow s">Add ChatGPT, Gemini or any other AI app.</div>
+          <button class="btn secondary" id="app-open" type="button">Add app</button>
+        </div>
+        <form class="form" id="app-form" hidden>
+          <div class="field"><label class="l" for="app-name">Name</label><input id="app-name" maxlength="64" placeholder="e.g. Gemini" required></div>
+          <div class="field"><label class="l" for="app-uri">Return address</label><input id="app-uri" maxlength="512" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="e.g. https://app.example.com/callback" aria-describedby="app-uri-hint" required>
+            <p class="hint" id="app-uri-hint">Copy it from the app's connector settings. It may say redirect URI or callback URL there. In Gemini, it's under Connectors, Custom, Additional settings, Show more, and may differ for each site.</p></div>
+          <div class="foot">
+            <button class="btn ghost" id="app-cancel" type="button">Cancel</button>
+            <button class="btn" id="app-add" type="submit">Add</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div><h2>Connected apps</h2><p class="note">Apps you approved. Each keeps its access until you disconnect it.</p></div>
       <div class="card"><div class="list" id="connections"></div></div>
     </section>
 

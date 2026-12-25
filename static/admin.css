@@ -45,6 +45,8 @@ main > h1 { margin-top: var(--mica-space-8); }
   letter-spacing: var(--mica-tracking-body-small);
   pointer-events: none;
 }
+/* Material's supporting text, under a field and in line with its text */
+.field > .hint { margin: -2px var(--mica-space-4) 0; font: var(--mica-type-body-small); letter-spacing: var(--mica-tracking-body-small); color: var(--mica-on-surface-variant); }
 input {
   width: 100%;
   height: var(--mica-field-height);

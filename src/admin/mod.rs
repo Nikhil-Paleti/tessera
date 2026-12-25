@@ -183,6 +183,8 @@ struct Overview {
     tokens: Vec<TokenRow>,
     /// Web apps that may ask to connect.
     apps: Vec<AllowedApp>,
+    /// Apps on the owner's own computer connect without being listed.
+    local_apps: bool,
     connections: Vec<ConnectionRow>,
     audit: Vec<AuditRow>,
 }
@@ -231,6 +233,7 @@ async fn overview(
         sessions,
         tokens,
         apps,
+        local_apps: st.cfg.oauth_loopback,
         connections,
         audit,
     }))
