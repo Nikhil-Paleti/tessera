@@ -148,7 +148,7 @@ pub async fn remove(
         "no such passkey, or it is your last one",
     ))?;
     // A confirmation made with the removed passkey mustn't outlive it.
-    st.confirmations.clear();
+    st.confirmed.clear();
     let detail = format!("{name} (by {by})");
     db::audit(
         &st.db,

@@ -5,10 +5,8 @@
 //! There is no exception for a database with no passkeys: the first one comes from a
 //! `tessera setup` link, made on the server.
 
-use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{ConnectInfo, State};
@@ -18,53 +16,14 @@ use serde::Deserialize;
 use serde_json::json;
 use webauthn_rs::prelude::PublicKeyCredential;
 
-use crate::crypto::{hash_token, random_token};
+use super::cookie::PasskeyCookie;
 use crate::db;
 use crate::error::AppError;
 use crate::web::{SharedState, client_ip};
 
-/// `__Host-` (https only) means no sibling subdomain can set or shadow it.
-const COOKIE: &str = "__Host-tessera_admin_ok";
-const DEV_COOKIE: &str = "tessera_admin_ok";
-const VALID: Duration = Duration::from_mins(5);
-
-/// Confirmations given in the last five minutes, by hash of their cookie value, with
-/// the credential ID of the passkey that gave each one.
-pub struct Confirmations(Mutex<HashMap<String, (Instant, String)>>);
-
-impl Confirmations {
-    pub fn new() -> Self {
-        Self(Mutex::new(HashMap::new()))
-    }
-
-    fn grant(&self, cred_id: String) -> String {
-        let token = random_token();
-        let mut ok = self.0.lock().expect("confirm lock poisoned");
-        ok.retain(|_, (at, _)| at.elapsed() < VALID);
-        ok.insert(hash_token(&token), (Instant::now(), cred_id));
-        token
-    }
-
-    /// Forget one confirmation, e.g. on sign-out.
-    fn end(&self, token: &str) {
-        self.0
-            .lock()
-            .expect("confirm lock poisoned")
-            .remove(&hash_token(token));
-    }
-
-    /// Forget every confirmation, e.g. when a passkey is removed.
-    pub fn clear(&self) {
-        self.0.lock().expect("confirm lock poisoned").clear();
-    }
-
-    /// The passkey behind this confirmation, if it is still fresh.
-    fn holds(&self, token: &str) -> Option<String> {
-        let ok = self.0.lock().expect("confirm lock poisoned");
-        ok.get(&hash_token(token))
-            .filter(|(at, _)| at.elapsed() < VALID)
-            .map(|(_, cred_id)| cred_id.clone())
-    }
+/// The cookie of a browser that may change who can get in.
+pub fn cookie() -> PasskeyCookie {
+    PasskeyCookie::new("tessera_admin_ok", Duration::from_mins(5))
 }
 
 /// `Ok` if this request may change access: a passkey confirmation from the last five
@@ -75,39 +34,16 @@ pub async fn require(st: &SharedState, headers: &HeaderMap) -> Result<(), AppErr
             "no passkeys yet: run `tessera setup --name <device>` on the server",
         ));
     }
-    if confirmed(st, headers).await? {
-        return Ok(());
-    }
-    Err(AppError::Forbidden("confirm_required"))
-}
-
-/// A fresh confirmation whose passkey still exists. The check against the database
-/// matters when the passkey is removed from the server's shell, which can't reach
-/// this process's memory.
-async fn confirmed(st: &SharedState, headers: &HeaderMap) -> Result<bool, AppError> {
-    let cred_ids: Vec<String> = cookies(headers, cookie_name(st))
-        .filter_map(|t| st.confirmations.holds(t))
-        .collect();
-    for cred_id in cred_ids {
-        if db::passkey_name(&st.db, &cred_id).await?.is_some() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let confirmed = st.confirmed.passkey(&st.cfg, &st.db, headers).await?;
+    confirmed
+        .map(|_| ())
+        .ok_or(AppError::Forbidden("confirm_required"))
 }
 
 async fn passkey_count(st: &SharedState) -> Result<i64, AppError> {
     Ok(sqlx::query_scalar("SELECT COUNT(*) FROM passkey")
         .fetch_one(&st.db)
         .await?)
-}
-
-fn cookie_name(st: &SharedState) -> &'static str {
-    if st.cfg.admin_origin.scheme() == "https" {
-        COOKIE
-    } else {
-        DEV_COOKIE
-    }
 }
 
 /// Step 1: a challenge for any registered passkey.
@@ -162,66 +98,11 @@ pub async fn finish(
     db::record_passkey_use(&st.db, stored.id, changed.then_some(&stored.passkey)).await?;
     db::audit(&st.db, "admin_confirmed", Some(&stored.name), Some(&ip)).await;
     Ok((
-        [(header::SET_COOKIE, grant_cookie(&st, stored.cred_id()))],
+        [(
+            header::SET_COOKIE,
+            st.confirmed.give(&st.cfg, stored.cred_id()),
+        )],
         Json(json!({ "ok": true })),
     )
         .into_response())
-}
-
-/// A `Set-Cookie` value allowing changes for five minutes, for the passkey `cred_id`.
-pub(super) fn grant_cookie(st: &SharedState, cred_id: String) -> String {
-    format!(
-        "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{}",
-        cookie_name(st),
-        st.confirmations.grant(cred_id),
-        VALID.as_secs(),
-        secure(st)
-    )
-}
-
-/// A `Set-Cookie` value that ends this browser's confirmation, server side too.
-pub(super) fn end_cookie(st: &SharedState, headers: &HeaderMap) -> String {
-    for t in cookies(headers, cookie_name(st)) {
-        st.confirmations.end(t);
-    }
-    format!(
-        "{}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{}",
-        cookie_name(st),
-        secure(st)
-    )
-}
-
-pub(super) fn secure(st: &SharedState) -> &'static str {
-    if st.cfg.admin_origin.scheme() == "https" {
-        "; Secure"
-    } else {
-        ""
-    }
-}
-
-/// Every value sent for cookie `name`.
-pub(super) fn cookies<'a>(headers: &'a HeaderMap, name: &'a str) -> impl Iterator<Item = &'a str> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .filter(move |(n, _)| *n == name)
-        .map(|(_, value)| value)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn confirmations_are_remembered_by_token() {
-        let c = Confirmations::new();
-        let token = c.grant("key".into());
-        assert_eq!(c.holds(&token), Some("key".into()));
-        assert_eq!(c.holds("forged"), None);
-        c.clear();
-        assert_eq!(c.holds(&token), None);
-    }
 }

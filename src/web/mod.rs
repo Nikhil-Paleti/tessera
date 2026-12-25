@@ -38,9 +38,10 @@ pub struct AppState {
     /// Sign-ins to the admin site, when it isn't kept on the tailnet.
     pub admin_logins: Pending<DiscoverableAuthentication>,
     pub admin_checks: Pending<PasskeyAuthentication>,
-    pub confirmations: crate::admin::Confirmations,
+    /// Browsers that may change who can get in, for a few minutes.
+    pub confirmed: crate::admin::PasskeyCookie,
     /// Passkey sign-ins to the admin site, when it isn't kept on the tailnet.
-    pub admin_sessions: crate::admin::AdminSessions,
+    pub signed_in: crate::admin::PasskeyCookie,
     /// Requests per client to the routes in [`router`] that anyone may call.
     pub limits: crate::ratelimit::RateLimit,
     /// Return addresses refused at OAuth registration, for the log.
@@ -71,8 +72,8 @@ impl AppState {
             enrollments: Pending::new(),
             admin_logins: Pending::new(),
             admin_checks: Pending::new(),
-            confirmations: crate::admin::Confirmations::new(),
-            admin_sessions: crate::admin::AdminSessions::new(),
+            confirmed: crate::admin::confirm_cookie(),
+            signed_in: crate::admin::sign_in_cookie(),
             limits: crate::ratelimit::RateLimit::new(crate::ratelimit::PER_MINUTE),
             refused: oauth::Refused::new(),
         }))
@@ -255,8 +256,8 @@ async fn logout(
         session::delete(&st.db, &s.id_hash).await?;
         // One owner, one sign-out: the admin site's sign-ins end with it. Only a real
         // session can do this, so a stranger's post can't sign the owner out there.
-        st.admin_sessions.clear();
-        st.confirmations.clear();
+        st.signed_in.clear();
+        st.confirmed.clear();
         db::audit(
             &st.db,
             "logout",

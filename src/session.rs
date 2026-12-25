@@ -222,7 +222,7 @@ fn cookie(name: &str, cfg: &Config, value: &str, max_age: i64) -> String {
 }
 
 /// Every value of cookie `name` sent, at most four.
-fn cookie_values(headers: &HeaderMap, name: &str) -> Vec<String> {
+pub fn cookie_values(headers: &HeaderMap, name: &str) -> Vec<String> {
     headers
         .get_all(COOKIE)
         .iter()

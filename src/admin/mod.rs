@@ -6,15 +6,17 @@
 
 mod apps;
 mod confirm;
+mod cookie;
 mod identity;
 mod passkeys;
 mod signin;
 mod tokens;
 
-pub use confirm::Confirmations;
+pub use confirm::cookie as confirm_cookie;
+pub use cookie::PasskeyCookie;
 pub use identity::report_tailscale;
 pub use passkeys::{Enrolling, begin as begin_passkey, store as store_passkey};
-pub use signin::AdminSessions;
+pub use signin::cookie as sign_in_cookie;
 
 use std::net::SocketAddr;
 
@@ -95,7 +97,7 @@ async fn require_admin(
     if !path.starts_with("/api/") || path.starts_with("/api/signin/") || path == "/api/signout" {
         return next.run(req).await;
     }
-    match signin::signed_in(&st, req.headers()).await {
+    match st.signed_in.passkey(&st.cfg, &st.db, req.headers()).await {
         Ok(Some(passkey)) => {
             req.extensions_mut()
                 .insert(Admin(format!("passkey {passkey}")));
@@ -282,8 +284,8 @@ async fn end_all_sessions(
     headers: HeaderMap,
 ) -> Result<StatusCode, AppError> {
     sqlx::query("DELETE FROM session").execute(&st.db).await?;
-    st.admin_sessions.clear();
-    st.confirmations.clear();
+    st.signed_in.clear();
+    st.confirmed.clear();
     let detail = format!("everywhere (by {by})");
     db::audit(
         &st.db,
