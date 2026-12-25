@@ -64,7 +64,7 @@ pub async fn page(
     };
     let checked = match check(&st, &params).await? {
         Ok(c) => c,
-        Err(rejected) => return Ok(rejected),
+        Err(back) => return Ok(Redirect::to(back.as_str()).into_response()),
     };
     let session = session::current(&st.db, &st.cfg, &headers).await?;
     if !session.is_some_and(|s| s.signed_in_within(CONSENT_FRESH_SECS)) {
@@ -109,17 +109,9 @@ pub async fn page(
             ("fields", &hidden),
         ],
     );
-    // The form's answer redirects to the client, so `form-action` must allow its origin.
-    let csp = format!(
-        "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' {}",
-        checked.redirect.origin().ascii_serialization()
-    );
     // With `no-referrer`, browsers send `Origin: null` on the form post; `same-origin`
     // keeps the real Origin for our own check and still sends nothing to the client.
-    let headers = [
-        (header::CONTENT_SECURITY_POLICY, csp),
-        (header::REFERRER_POLICY, "same-origin".to_owned()),
-    ];
+    let headers = [(header::REFERRER_POLICY, "same-origin")];
     Ok((headers, Html(page)).into_response())
 }
 
@@ -146,15 +138,15 @@ pub async fn decide(
     }
     let checked = match check(&st, &form.params).await? {
         Ok(c) => c,
-        Err(rejected) => return Ok(rejected),
+        Err(back) => return Ok(leave_for(&back)),
     };
     if form.decision != "allow" {
-        return Ok(back_to_client(
+        return Ok(leave_for(&back_to_client(
             &st.cfg,
             checked.redirect,
             &form.params,
             &[("error", "access_denied")],
-        ));
+        )));
     }
 
     let t = now();
@@ -185,17 +177,18 @@ pub async fn decide(
         Some(&client_ip(&st.cfg, &headers, peer)),
     )
     .await;
-    Ok(back_to_client(
+    Ok(leave_for(&back_to_client(
         &st.cfg,
         checked.redirect,
         &form.params,
         &[("code", &code)],
-    ))
+    )))
 }
 
 /// Validate a request. A bad client or redirect URI is shown as an error page
-/// (never redirect to an unchecked URI); other problems go back to the client.
-async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>, AppError> {
+/// (never redirect to an unchecked URI); other problems go back to the client, at the
+/// address in the inner `Err`.
+async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Url>, AppError> {
     let client: Option<(String, String)> =
         sqlx::query_as("SELECT name, redirect_uris FROM oauth_client WHERE client_id = ?")
             .bind(&p.client_id)
@@ -261,9 +254,9 @@ async fn check(st: &SharedState, p: &Params) -> Result<Result<Checked, Response>
     }))
 }
 
-/// Redirect to the client with `pairs`, its `state`, and `iss` (RFC 9207, on errors
+/// The client's address with `pairs`, its `state`, and `iss` (RFC 9207, on errors
 /// too, so a client talking to several servers knows which one answered).
-fn back_to_client(cfg: &Config, mut redirect: Url, p: &Params, pairs: &[(&str, &str)]) -> Response {
+fn back_to_client(cfg: &Config, mut redirect: Url, p: &Params, pairs: &[(&str, &str)]) -> Url {
     {
         let mut query = redirect.query_pairs_mut();
         query.extend_pairs(pairs);
@@ -272,7 +265,21 @@ fn back_to_client(cfg: &Config, mut redirect: Url, p: &Params, pairs: &[(&str, &
             query.append_pair("state", state);
         }
     }
-    Redirect::to(redirect.as_str()).into_response()
+    redirect
+}
+
+/// Answer the consent form with a page that moves on to `url`, not with a redirect.
+/// Browsers hold every redirect that follows a form post to the page's `form-action`,
+/// also the client's own later ones, which tessera can't know: a client that sends the
+/// browser on to a second origin would leave Allow doing nothing. A page's refresh
+/// isn't part of the form post. `url` may hold a code: like every page, this one is
+/// never stored, framed or named in a `Referer`.
+fn leave_for(url: &Url) -> Response {
+    Html(render(
+        include_str!("../../static/leave.html"),
+        &[("url", &escape_html(url.as_str()))],
+    ))
+    .into_response()
 }
 
 fn form_fields(p: &Params) -> Vec<(&'static str, &str)> {

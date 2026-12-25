@@ -45,10 +45,33 @@ fn authorize_fields<'a>(client_id: &'a str, challenge: &'a str) -> Vec<(&'a str,
     ]
 }
 
-/// The query of a redirect back to the client.
+/// Where the page that answers the consent form sends the browser. Checks that the page
+/// is one the form post ends on, that its link agrees, and that it keeps the code to
+/// itself.
+fn left_for(res: &Reply) -> Url {
+    assert_eq!(res.status, StatusCode::OK);
+    assert!(res.header("location").is_none());
+    assert_eq!(res.header("cache-control"), Some("no-store"));
+    assert_eq!(res.header("referrer-policy"), Some("no-referrer"));
+    assert_eq!(res.header("x-frame-options"), Some("DENY"));
+    assert_eq!(
+        res.header("content-security-policy"),
+        Some("default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+    );
+    let html = std::str::from_utf8(&res.body).unwrap();
+    let after = |start: &str| {
+        let (_, rest) = html.split_once(start).expect(start);
+        rest.split_once('"').unwrap().0.replace("&amp;", "&")
+    };
+    let url = after(r#"<meta http-equiv="refresh" content="0;url="#);
+    assert_eq!(after(r#"<a class="btn" href=""#), url);
+    assert!(!html.contains("{{"), "{html}");
+    Url::parse(&url).unwrap()
+}
+
+/// The query of the address the browser goes back to the client with.
 fn query_of(res: &Reply) -> Vec<(String, String)> {
-    let location = Url::parse(res.header("location").expect("a redirect")).unwrap();
-    location.query_pairs().into_owned().collect()
+    left_for(res).query_pairs().into_owned().collect()
 }
 
 fn param(query: &[(String, String)], name: &str) -> Option<String> {
@@ -112,7 +135,6 @@ async fn connect_with_scope(app: &TestApp, scope: Option<&str>) -> (String, Valu
         ),
     )
     .await;
-    assert!(allowed.status.is_redirection());
     let query = query_of(&allowed);
     assert_eq!(param(&query, "state").as_deref(), Some("xyz"));
     assert_eq!(param(&query, "iss").as_deref(), Some(OUR_ORIGIN));
@@ -249,6 +271,54 @@ async fn consent_answers_only_from_our_own_page() {
         param(&query_of(&denied), "error").as_deref(),
         Some("access_denied")
     );
+}
+
+/// Browsers hold the redirects after a form post to the page's `form-action`, so the
+/// answer to the form must be a page, whatever the client's address does next.
+#[tokio::test]
+async fn the_consent_form_never_leaves_tessera_by_itself() {
+    let app = TestApp::new().await;
+    let web = "https://claude.ai/api/mcp/auth_callback";
+    let client_id = register(&app, &[web, REDIRECT]).await.json()["client_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut key = add_passkey(&app, "laptop").await;
+    let (_, cookie) = sign_in(&app, &mut key, None).await;
+    let cookie = cookie.unwrap();
+    let challenge = challenge();
+    let state = r#"a"><script>'&amp; b"#;
+    for redirect in [web, REDIRECT] {
+        let mut fields = authorize_fields(&client_id, &challenge);
+        fields[2].1 = redirect;
+        fields[6].1 = state;
+        let mut url = Url::parse("https://auth.example.com/oauth/authorize").unwrap();
+        url.query_pairs_mut().extend_pairs(&fields);
+        let path = format!("{}?{}", url.path(), url.query().unwrap());
+        let page = send(&app.login, get(&path, &[("cookie", &cookie)])).await;
+        let csp = page.header("content-security-policy").unwrap();
+        assert!(csp.contains("form-action 'self';"), "{csp}");
+
+        // The last one is a request that fails its checks when the form is posted.
+        for (decision, scheme, expect) in [
+            ("allow", "S256", "code"),
+            ("deny", "S256", "error"),
+            ("allow", "plain", "error"),
+        ] {
+            let mut fields = fields.clone();
+            fields[4].1 = scheme;
+            fields.push(("decision", decision));
+            let headers = [("cookie", cookie.as_str()), ("origin", OUR_ORIGIN)];
+            let res = send(&app.login, post_form("/oauth/authorize", &fields, &headers)).await;
+            assert!(!String::from_utf8_lossy(&res.body).contains("<script"));
+            let to = left_for(&res);
+            assert!(to.as_str().starts_with(&format!("{redirect}?")), "{to}");
+            let query = query_of(&res);
+            assert!(param(&query, expect).is_some(), "{decision} {scheme}");
+            assert_eq!(param(&query, "state").as_deref(), Some(state));
+            assert_eq!(param(&query, "iss").as_deref(), Some(OUR_ORIGIN));
+        }
+    }
 }
 
 #[tokio::test]

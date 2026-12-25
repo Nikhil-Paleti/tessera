@@ -23,6 +23,7 @@ async fn both_sites_serve_the_logos_their_pages_link() {
             include_str!("../../static/enroll.html"),
             include_str!("../../static/error.html"),
             include_str!("../../static/home.html"),
+            include_str!("../../static/leave.html"),
             include_str!("../../static/login.html"),
             include_str!("../../static/logout.html"),
         ] {

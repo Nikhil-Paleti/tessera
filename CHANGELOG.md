@@ -73,6 +73,9 @@
 
 ### Fixed
 
+- Allow and Deny now work for apps whose return address sends the browser on to another
+  site. Chrome stopped those at the approval page, so the buttons did nothing. tessera
+  now answers with a short page of its own that goes back to the app.
 - Signing out from an app now works. Apps send the browser to the login site's
   `/logout` with a plain link, and tessera only took a form post there, so the session
   stayed and the app signed you straight back in. `GET /logout` now shows a "Sign out
