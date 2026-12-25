@@ -15,6 +15,7 @@ User=tessera
 Group=tessera
 ExecStart=/usr/local/bin/tessera serve
 EnvironmentFile=/etc/tessera/tessera.env
+# With TESSERA_ADMIN_TAILSCALE=off there is no key: remove these two lines.
 LoadCredential=admin-proxy-key:/etc/tessera/admin-proxy-key
 Environment=TESSERA_ADMIN_PROXY_KEY_FILE=%d/admin-proxy-key
 # Creates /var/lib/tessera, owned by tessera, mode 0700.

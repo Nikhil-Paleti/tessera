@@ -520,8 +520,18 @@ fn proxy_key(
 }
 
 /// The secret in `path`, without a trailing newline. Refuses a file that other users
-/// on the server could read.
+/// on the server could read. A file from systemd's `LoadCredential=` may be readable by
+/// its group: only the service itself can reach the directory it is in.
 fn read_secret_file(path: &std::path::Path) -> anyhow::Result<Secret> {
+    let credentials = std::env::var_os("CREDENTIALS_DIRECTORY").map(std::path::PathBuf::from);
+    read_secret_file_in(path, credentials.as_deref())
+}
+
+/// [`read_secret_file`], with systemd's credentials directory passed in.
+fn read_secret_file_in(
+    path: &std::path::Path,
+    credentials: Option<&std::path::Path>,
+) -> anyhow::Result<Secret> {
     use anyhow::Context;
     #[cfg(unix)]
     {
@@ -530,8 +540,15 @@ fn read_secret_file(path: &std::path::Path) -> anyhow::Result<Secret> {
             .with_context(|| format!("reading {}", path.display()))?
             .permissions()
             .mode();
+        let from_systemd = credentials.is_some_and(|dir| {
+            matches!(
+                (dir.canonicalize(), path.canonicalize()),
+                (Ok(dir), Ok(file)) if file.parent() == Some(dir.as_path())
+            )
+        });
+        let others = if from_systemd { 0o007 } else { 0o077 };
         anyhow::ensure!(
-            mode & 0o077 == 0,
+            mode & others == 0,
             "{} must not be readable by other users (chmod 600)",
             path.display()
         );
@@ -842,6 +859,19 @@ mod tests {
     fn proxy_key_not_both() {
         let file = key_file(&"y".repeat(40), 0o600);
         assert!(proxy_key(Some("x".repeat(40)), Some(&file.0)).is_err());
+    }
+
+    /// systemd's `LoadCredential=` hands the key over with mode 0440.
+    #[cfg(unix)]
+    #[test]
+    fn a_systemd_credential_may_be_group_readable() {
+        let file = key_file(&"y".repeat(40), 0o440);
+        let dir = file.0.parent().unwrap();
+        assert!(read_secret_file_in(&file.0, Some(dir)).is_ok());
+        assert!(read_secret_file_in(&file.0, Some(&dir.join("elsewhere"))).is_err());
+        assert!(read_secret_file_in(&file.0, None).is_err());
+        let open = key_file(&"y".repeat(40), 0o444);
+        assert!(read_secret_file_in(&open.0, open.0.parent()).is_err());
     }
 
     #[cfg(unix)]
