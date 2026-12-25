@@ -105,7 +105,7 @@ async fn passkeys(db: &SqlitePool, action: PasskeyAction) -> anyhow::Result<()> 
 async fn serve(cfg: Config, db: SqlitePool) -> anyhow::Result<()> {
     cfg.check()?;
     if cfg.admin_via_tailscale() {
-        admin::wait_for_tailscale(&cfg).await?;
+        tokio::spawn(admin::report_tailscale(cfg.clone()));
     } else if cfg.is_dev() {
         tracing::info!(
             "dev mode: sign in at {}login, admin site at {}; both ask for a passkey, \

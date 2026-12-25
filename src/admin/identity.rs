@@ -77,23 +77,25 @@ async fn tailscale<T: for<'de> Deserialize<'de>>(cfg: &Config, args: &[&str]) ->
     serde_json::from_slice(&out.stdout).ok()
 }
 
-/// At startup: wait up to 30 seconds for Tailscale to be up, so a server without it
-/// fails to start instead of answering every admin request with 403.
-pub async fn wait_for_tailscale(cfg: &Config) -> anyhow::Result<()> {
-    for attempt in 1..=10 {
-        if own_ips(cfg).await.is_some() {
-            return Ok(());
+/// Say in the log when Tailscale doesn't answer at start, and when it does again. Until
+/// then every admin request is refused, because nothing says who is calling. The sign-in
+/// site and your apps don't need Tailscale, so they never wait for it.
+pub async fn report_tailscale(cfg: Config) {
+    let mut warned = false;
+    while own_ips(&cfg).await.is_none() {
+        if !warned {
+            warned = true;
+            tracing::warn!(
+                "Tailscale is not running or not logged in ({} status): the admin site stays \
+                 closed until it is. Start tailscaled and run `tailscale up`",
+                cfg.tailscale.display()
+            );
         }
-        if attempt < 10 {
-            tracing::info!("waiting for Tailscale ({})", cfg.tailscale.display());
-            tokio::time::sleep(Duration::from_secs(3)).await;
-        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
     }
-    anyhow::bail!(
-        "Tailscale is not running or not logged in ({} status). The admin site needs it; \
-         start tailscaled and run `tailscale up`, or use --dev on a laptop",
-        cfg.tailscale.display()
-    )
+    if warned {
+        tracing::info!("Tailscale answers: the admin site is open to your devices");
+    }
 }
 
 async fn whois(cfg: &Config, ip: IpAddr) -> Option<Whois> {
