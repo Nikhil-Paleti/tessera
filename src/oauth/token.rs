@@ -187,13 +187,14 @@ async fn from_refresh(
     let (access, refresh) = (new_token(ACCESS_PREFIX), new_token(REFRESH_PREFIX));
     let t = now();
     // Rotate in one statement: the old refresh token stops working as the new one is issued.
-    let scope: Option<String> = sqlx::query_scalar(
+    let mut tx = db.begin().await?;
+    let rotated: Option<(i64, String)> = sqlx::query_as(
         "UPDATE oauth_grant
          SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, last_used_at = ?,
              prev_refresh_hash = refresh_hash
          WHERE refresh_hash = ? AND client_id = ? AND last_used_at > ? AND created_at > ?
            AND (? IS NULL OR resource = ?)
-         RETURNING scope",
+         RETURNING id, scope",
     )
     .bind(hash_token(&access))
     .bind(t + ACCESS_SECS)
@@ -205,12 +206,22 @@ async fn from_refresh(
     .bind(t - MAX_GRANT_SECS)
     .bind(&resource)
     .bind(&resource)
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?;
-    let Some(scope) = scope else {
+    let Some((grant, scope)) = rotated else {
+        tx.rollback().await?;
         revoke(db, Reused::RefreshToken, &hash_token(old), ip).await?;
         return Err(TokenError::Grant("invalid_grant"));
     };
+    sqlx::query(
+        "INSERT INTO oauth_used_refresh (refresh_hash, grant_id, used_at) VALUES (?, ?, ?)",
+    )
+    .bind(hash_token(old))
+    .bind(grant)
+    .bind(t)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     // A refresh keeps the connection's scope; asking for more needs a new approval.
     Ok(issued(&access, &refresh, &scope))
 }
@@ -246,7 +257,8 @@ enum Reused {
 async fn revoke(db: &SqlitePool, reused: Reused, hash: &str, ip: &str) -> Result<(), TokenError> {
     let (query, used_before, why) = match reused {
         Reused::RefreshToken => (
-            "DELETE FROM oauth_grant WHERE prev_refresh_hash = ? AND last_used_at <= ?
+            "DELETE FROM oauth_grant
+             WHERE id = (SELECT grant_id FROM oauth_used_refresh WHERE refresh_hash = ? AND used_at <= ?)
              RETURNING (SELECT name FROM oauth_client c WHERE c.client_id = oauth_grant.client_id), resource",
             now() - RACE_SECS,
             "an old refresh token was used again",

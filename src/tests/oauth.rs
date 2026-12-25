@@ -586,8 +586,12 @@ async fn refresh_rotates_and_reuse_ends_the_connection() {
     );
     assert_eq!(mcp(&app, &access).await, StatusCode::OK);
 
-    // The old refresh token turning up later means someone copied it.
-    sqlx::query("UPDATE oauth_grant SET last_used_at = last_used_at - 60")
+    // An old refresh token turning up later means someone copied it, however many newer
+    // ones there have been since.
+    let next = refresh(new["refresh_token"].as_str().unwrap().to_owned()).await;
+    let access = next.json()["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(mcp(&app, &access).await, StatusCode::OK);
+    sqlx::query("UPDATE oauth_used_refresh SET used_at = used_at - 60")
         .execute(app.db())
         .await
         .unwrap();
@@ -602,6 +606,11 @@ async fn refresh_rotates_and_reuse_ends_the_connection() {
             .await
             .unwrap();
     assert_eq!(revoked.len(), 1);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth_used_refresh")
+        .fetch_one(app.db())
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "they go with the connection");
 }
 
 #[tokio::test]
