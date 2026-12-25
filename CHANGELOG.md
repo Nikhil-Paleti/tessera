@@ -110,6 +110,8 @@
 - "Activity" on the admin page always has room for your own sign-ins and changes. Failed
   tries by others take at most ten of its lines. Failed admin sign-ins now also count
   towards the 1,000 failures tessera keeps.
+- The example Caddy setup sets tessera's headers again just before a request leaves for
+  your app, so an app always gets all four. Needs an edit to your Caddyfile, see below.
 
 ### Upgrading
 
@@ -136,6 +138,9 @@
   `https://app.example.com:8443`). No database migration.
 - Point an app's sign-out link at `https://<login site>/logout`,
   for slate `SLATE_SIGN_OUT_URL=https://<login site>/logout?next=https://<slate>/`.
+- In your Caddyfile, add the `(tessera_headers)` block from `deploy/Caddyfile`, put
+  `import tessera_headers` first in the `reverse_proxy` of every app and MCP server that
+  tessera guards, then run `caddy validate` and restart Caddy.
 
 ## 2e84603 (Dec 15, 2026)
 

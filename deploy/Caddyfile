@@ -22,6 +22,15 @@
 	}
 }
 
+# Put `import tessera_headers` in the `reverse_proxy` of every site that tessera guards.
+# It sets tessera's headers last, so the app always gets all four.
+(tessera_headers) {
+	header_up X-Tessera-User {http.request.header.X-Tessera-User}
+	header_up X-Tessera-Via {http.request.header.X-Tessera-Via}
+	header_up X-Tessera-Token {http.request.header.X-Tessera-Token}
+	header_up X-Tessera-Scope {http.request.header.X-Tessera-Scope}
+}
+
 # The login site (TESSERA_ORIGIN). Never proxy anything to 7001.
 auth.example.com {
 	reverse_proxy 127.0.0.1:7000
@@ -41,6 +50,7 @@ admin.example.com {
 notes.example.com {
 	import tessera
 	reverse_proxy 127.0.0.1:8001 {
+		import tessera_headers
 		# tessera's cookie for this app, and an agent's tessera token: the app never needs them.
 		header_up Cookie "(^|;\s*)__Host-tessera_app=[^;]*(;\s*)?" "$1"
 		header_up -Authorization
@@ -64,6 +74,7 @@ mcp.example.com {
 			}
 		}
 		reverse_proxy 127.0.0.1:8100 {
+			import tessera_headers
 			# The MCP server never needs the OAuth token itself.
 			header_up -Authorization
 		}

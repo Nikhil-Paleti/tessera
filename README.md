@@ -51,12 +51,13 @@ TESSERA_ADMIN_TAILSCALE=off
 
 The admin site then asks for a passkey. To keep it on your tailnet instead, set `TESSERA_ADMIN_LOGIN` to your Tailscale login and an admin proxy key; see [how it works](docs/how-it-works.md#admin-site).
 
-Then protect an app in your Caddyfile, using the `tessera` snippet from [`deploy/Caddyfile`](deploy/Caddyfile):
+Then protect an app in your Caddyfile, using the snippets from [`deploy/Caddyfile`](deploy/Caddyfile):
 
 ```
 notes.example.com {
 	import tessera
 	reverse_proxy 127.0.0.1:8001 {
+		import tessera_headers
 		header_up Cookie "(^|;\s*)__Host-tessera_app=[^;]*(;\s*)?" "$1"
 		header_up -Authorization
 	}
