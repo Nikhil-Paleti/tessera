@@ -122,6 +122,8 @@
   an app you were slow to allow can still connect.
 - tessera accepts the admin proxy key the way some systemd versions hand it over, readable
   by the service's group, and `tessera.service` says which lines to remove without a key.
+- An IPv4 address written as IPv6 (`::ffff:203.0.113.5`) counts as that IPv4 address.
+  Before, all of them counted as one visitor and shared its limits.
 
 ### Upgrading
 

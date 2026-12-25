@@ -320,17 +320,20 @@ async fn css() -> impl IntoResponse {
 /// from a trusted proxy (`TESSERA_TRUSTED_PROXIES`, loopback by default) is read from
 /// `X-Forwarded-For`, right to left, skipping trusted proxies; the first other address
 /// is the client. Anyone can write the left part of the header, so it is never read
-/// past that. Any other request is its socket peer.
+/// past that. Any other request is its socket peer. An IPv4 address written as IPv6
+/// (`::ffff:1.2.3.4`) is read as the IPv4 address it is: all of them share one /64, so
+/// they would count as one client.
 pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) -> String {
-    if !cfg.is_trusted_proxy(peer.ip()) {
-        return peer.ip().to_string();
+    let peer = peer.ip().to_canonical();
+    if !cfg.is_trusted_proxy(peer) {
+        return peer.to_string();
     }
     let forwarded: Vec<IpAddr> = headers
         .get_all("x-forwarded-for")
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(','))
-        .map(|ip| ip.trim().parse())
+        .map(|ip| ip.trim().parse().map(|ip: IpAddr| ip.to_canonical()))
         .collect::<Result<_, _>>()
         // A garbled header: don't guess, use the proxy itself.
         .unwrap_or_default();
@@ -340,7 +343,7 @@ pub fn client_ip(cfg: &Config, headers: &HeaderMap, peer: SocketAddr) -> String 
         .find(|ip| !cfg.is_trusted_proxy(**ip))
         .or(forwarded.first())
         .copied()
-        .unwrap_or(peer.ip())
+        .unwrap_or(peer)
         .to_string()
 }
 
@@ -534,6 +537,10 @@ mod tests {
         assert_eq!(ip("1.2.3.4, ::1", "[::1]:9"), "1.2.3.4");
         assert_eq!(ip("1.2.3.4, nonsense", "127.0.0.1:9"), "127.0.0.1");
         assert_eq!(ip("", "127.0.0.1:9"), "127.0.0.1");
+        // IPv4 written as IPv6 is the same client.
+        assert_eq!(ip("::ffff:1.2.3.4", "127.0.0.1:9"), "1.2.3.4");
+        assert_eq!(ip("5.6.7.8", "[::ffff:127.0.0.1]:9"), "5.6.7.8");
+        assert_eq!(ip("5.6.7.8", "[::ffff:10.0.0.1]:9"), "10.0.0.1");
 
         let mut cdn = Config::for_tests();
         cdn.trusted_proxies.push("203.0.113.0/24".parse().unwrap());
