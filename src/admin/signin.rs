@@ -12,13 +12,15 @@ use axum::Json;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, header};
 use axum::response::{AppendHeaders, IntoResponse, Response};
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use webauthn_rs::prelude::PublicKeyCredential;
 
-use super::confirm::{self, FinishRequest};
+use super::confirm;
 use crate::crypto::{hash_token, random_token};
 use crate::db;
 use crate::error::AppError;
-use crate::web::{SharedState, client_ip};
+use crate::web::{SharedState, client_ip, login};
 
 /// `__Host-` (https only) means no sibling subdomain can set or shadow it.
 pub const COOKIE: &str = "__Host-tessera_admin";
@@ -92,15 +94,21 @@ pub async fn signed_in(st: &SharedState, headers: &HeaderMap) -> Result<Option<S
     Ok(None)
 }
 
-/// Step 1: a challenge for any registered passkey. With none yet, the first comes
-/// from the server, not from here.
-pub async fn start(st: State<SharedState>) -> Result<Json<serde_json::Value>, AppError> {
-    if confirm::passkey_count(&st).await? == 0 {
-        return Err(AppError::BadRequest(
-            "no passkeys yet: run `tessera setup --name <device>` on the server",
-        ));
-    }
-    confirm::start(st).await
+/// Step 1: a challenge, like the login site's: it names no passkeys, and each visitor has
+/// their own few places, so a stranger's requests can't push the owner's out.
+pub async fn start(
+    State(st): State<SharedState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, AppError> {
+    let ip = client_ip(&st.cfg, &headers, peer);
+    login::begin(&st.admin_webauthn, &st.admin_logins, &ip)
+}
+
+#[derive(Deserialize)]
+pub struct FinishRequest {
+    id: String,
+    credential: PublicKeyCredential,
 }
 
 /// Step 2: check the signature, then sign this browser in for ten minutes. A passkey
@@ -112,7 +120,16 @@ pub async fn finish(
     Json(req): Json<FinishRequest>,
 ) -> Result<Response, AppError> {
     let ip = client_ip(&st.cfg, &headers, peer);
-    let (id, name) = confirm::check_passkey(&st, &ip, req, "admin_sign_in_failed").await?;
+    let db::StoredPasskey { id, name, .. } = login::check(
+        &st,
+        &st.admin_webauthn,
+        &st.admin_logins,
+        &req.id,
+        &req.credential,
+        "admin_sign_in_failed",
+        &ip,
+    )
+    .await?;
     db::audit(&st.db, "admin_signed_in", Some(&name), Some(&ip)).await;
     let session = format!(
         "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Strict{}",
