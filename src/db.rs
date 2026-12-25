@@ -58,6 +58,24 @@ pub struct StoredPasskey {
     pub passkey: Passkey,
 }
 
+impl StoredPasskey {
+    /// Its credential ID, as the `cred_id` column holds it. Unlike `id`, which SQLite may
+    /// give to the next passkey once this one is removed, it is never another passkey's.
+    pub fn cred_id(&self) -> String {
+        b64url(self.passkey.cred_id())
+    }
+}
+
+/// The name of the passkey with this credential ID, if it is still registered.
+pub async fn passkey_name(db: &SqlitePool, cred_id: &str) -> Result<Option<String>, AppError> {
+    Ok(
+        sqlx::query_scalar("SELECT name FROM passkey WHERE cred_id = ?")
+            .bind(cred_id)
+            .fetch_optional(db)
+            .await?,
+    )
+}
+
 pub async fn list_passkeys(db: &SqlitePool) -> Result<Vec<StoredPasskey>, AppError> {
     let rows: Vec<(i64, String, String)> =
         sqlx::query_as("SELECT id, name, credential FROM passkey ORDER BY id")

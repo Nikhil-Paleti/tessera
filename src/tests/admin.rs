@@ -264,6 +264,22 @@ async fn a_confirmation_ends_with_its_passkey() {
     assert_eq!(body["error"], "confirm_required");
 }
 
+/// SQLite gives a removed passkey's row number to the next one.
+#[tokio::test]
+async fn a_new_passkey_does_not_revive_a_removed_ones_confirmation() {
+    let app = TestApp::new().await;
+    let _laptop = add_passkey(&app, "laptop").await;
+    let mut phone = add_passkey(&app, "phone").await;
+    let cookie = confirm(&app, &mut phone).await.unwrap();
+    sqlx::query("DELETE FROM passkey WHERE name = 'phone'")
+        .execute(app.db())
+        .await
+        .unwrap();
+    add_passkey(&app, "new phone").await;
+    let (status, _) = make_token(&app, Some(&cookie)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
 #[tokio::test]
 async fn removing_a_passkey_through_the_site() {
     let app = TestApp::new().await;
