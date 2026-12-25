@@ -33,7 +33,7 @@ the same name, except secrets). The deploy example keeps them in
 | `TESSERA_ADMIN_LOGIN` | unset | With Tailscale on: the Tailscale login allowed into the admin site, the `LoginName` that `tailscale whois <your device's IP>` shows. |
 | `TESSERA_ADMIN_PROXY_KEY_FILE` | unset | With Tailscale on: file holding the key Caddy adds to every admin request as `X-Tessera-Admin-Key`: at least 32 random characters, `chmod 600` (tessera refuses a file others can read). A systemd credential is ideal. |
 | `TESSERA_ADMIN_PROXY_KEY` | unset | The same key in the environment, instead of the file. Not both. There is no command-line flag for it, because every user on the server can read a process's arguments. |
-| `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | The `tailscale` binary, by absolute path so `PATH` can't swap it. With Tailscale on, tessera waits for Tailscale at start and refuses to run without it. |
+| `TESSERA_TAILSCALE` | `/usr/bin/tailscale` | The `tailscale` binary, by absolute path so `PATH` can't swap it. If Tailscale isn't running, tessera still starts and your apps work; only the admin site stays closed until it is, and the log says so. |
 
 ## Other
 
@@ -56,8 +56,7 @@ Outside `--dev`, tessera won't start unless:
 - every app is a bare https origin (no path) and isn't one of tessera's own sites;
 - MCP resources and OAuth redirects are https (redirects with no `#fragment`);
 - an MCP client has some way to connect, if MCP resources are listed;
-- with the admin site on Tailscale, `TESSERA_TAILSCALE` is an absolute path and
-  Tailscale answers.
+- with the admin site on Tailscale, `TESSERA_TAILSCALE` is an absolute path.
 
 The error names the setting to fix.
 

@@ -99,6 +99,9 @@
   browser, as approving an app often asks. The earlier sign-in used to stay behind with
   the apps it had opened. Press "Sign out all" on the admin page once after upgrading, to
   end any left from before.
+- With the admin site on Tailscale, tessera now starts when Tailscale is down or logged
+  out. Before, it refused to start at all, and then you couldn't sign in to any app. Only
+  the admin site stays closed until Tailscale answers.
 
 ### Upgrading
 
