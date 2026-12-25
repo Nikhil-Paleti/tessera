@@ -1,0 +1,88 @@
+name: Release
+
+# Only when someone starts it, never on a merge.
+on:
+  workflow_dispatch:
+
+# Jobs read the code and nothing more, unless one asks for more below.
+permissions:
+  contents: read
+
+# A second start waits for the first, then finds its release and ends.
+concurrency:
+  group: release
+
+env:
+  ASSET: tessera-x86_64-linux-musl
+
+jobs:
+  # Is this commit released already? Then the jobs below are skipped.
+  look:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.look.outputs.tag }}
+      released: ${{ steps.look.outputs.released }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="main-${GITHUB_SHA::7}"
+          released=false
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --silent 2>/dev/null; then
+            released=true
+            echo "$tag is already released" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf 'tag=%s\nreleased=%s\n' "$tag" "$released" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: look
+    if: needs.look.outputs.released == 'false'
+    uses: ./.github/workflows/ci.yml
+
+  # Statically linked against musl, so it runs on any x86_64 Linux.
+  build:
+    needs: look
+    if: needs.look.outputs.released == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable
+      # musl-gcc compiles the bundled SQLite.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - run: cargo build --release --locked --target x86_64-unknown-linux-musl
+      - run: |
+          install -m 755 target/x86_64-unknown-linux-musl/release/tessera "$ASSET"
+          sha256sum "$ASSET" > "$ASSET.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: ${{ env.ASSET }}*
+          if-no-files-found: error
+          retention-days: 1
+
+  # On its own, so that no code from a dependency runs where main can be written.
+  publish:
+    needs: [look, check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.look.outputs.tag }}
+        run: |
+          sha256sum -c "$ASSET.sha256"
+          title=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" \
+            --jq '.commit.message | split("\n")[0][:200]')
+          gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$title" \
+            --notes "Built from $GITHUB_SHA."

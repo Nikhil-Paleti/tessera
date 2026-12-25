@@ -27,6 +27,8 @@
   restart. The addresses in `TESSERA_OAUTH_REDIRECTS` are in the list too, and removing one
   there wins over the setting. An app you remove keeps its connections until you end them
   under "Connected apps".
+- Releases on GitHub have a ready-made program for x86_64 Linux, with its SHA-256, so you
+  can install tessera without Rust.
 
 ### Changed
 

@@ -19,6 +19,10 @@ with your domain throughout.
    sudo install -m 755 target/release/tessera /usr/local/bin/tessera
    ```
 
+   Or download `tessera-x86_64-linux-musl` and its `.sha256` from
+   [Releases](https://github.com/Nikhil-Paleti/tessera/releases), check it with
+   `sha256sum -c tessera-x86_64-linux-musl.sha256` and install that.
+
 2. Make a system user for it:
 
    ```sh

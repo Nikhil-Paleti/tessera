@@ -1,9 +1,9 @@
 name: CI
 
+# A merge runs nothing. The Release workflow runs these checks on main.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
   # Weekly, so a new advisory against a locked dependency shows up without a change.
   schedule:
     - cron: "17 6 * * 1"
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

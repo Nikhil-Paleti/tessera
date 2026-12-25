@@ -55,4 +55,10 @@ One change per pull request, small enough to review in one sitting. Say what a u
 would notice before and after, and whether an existing install needs a step to
 upgrade. Add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
 
+## Releases
+
+A merge builds nothing. To release main, start the **Release** workflow under Actions, or
+run `gh workflow run release.yml`. It runs the checks, then publishes `main-<commit>` with
+a static x86_64 Linux binary and its SHA-256.
+
 By contributing you agree your work is licensed under the [AGPL-3.0](LICENSE).
