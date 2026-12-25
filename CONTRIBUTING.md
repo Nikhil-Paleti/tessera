@@ -50,6 +50,8 @@ behaviour can be tested without a browser. Add a test for every change in behavi
   names the setting.
 - **No new dependency without a reason** in the pull request. `deny.toml` lists the
   licences that may ship inside an AGPL program.
+- **GitHub Actions are pinned to a commit**, with the version in a comment, because the
+  release job can publish what people install.
 - **Use `example.com`** in docs, tests and comments, never a real domain.
 
 ## Pull requests
